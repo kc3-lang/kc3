@@ -2345,7 +2345,6 @@ test/tls/tls.ret.expected
 test/tls_buf_test.c
 test/tls_client_failure.kc3
 test/tls_client_failure_test
-test/tls_client_timeout_test
 test/tls_test
 test/to_c_test.c
 test/tuple_test.c

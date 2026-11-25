@@ -2345,7 +2345,6 @@ ac32dcd659c6ed63 test/test_runner
 fc7a9c160b91d953 test/tls_buf_test.c
 82b64e184fcbc5f4 test/tls_client_failure.kc3
 5145370453837d69 test/tls_client_failure_test
-1c8733981c92ab05 test/tls_client_timeout_test
 71279d9c66f34ed6 test/tls_test
 3093261f3ca2e26d test/to_c_test.c
 08d1a58efccb07db test/tuple_test.c

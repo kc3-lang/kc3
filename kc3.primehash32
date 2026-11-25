@@ -2345,7 +2345,6 @@ a9ae8445 test/tls/ca_cert_path.kc3
 3562d5f2 test/tls_buf_test.c
 904a3716 test/tls_client_failure.kc3
 0e1988bc test/tls_client_failure_test
-0bd38552 test/tls_client_timeout_test
 f8ca998d test/tls_test
 95a630cc test/to_c_test.c
 9e1e72dc test/tuple_test.c

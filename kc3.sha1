@@ -2345,7 +2345,6 @@ SHA1 (test/tls/tls.ret.expected) = 09d2af8dd22201dd8d48e5dcfcaed281ff9422c7
 SHA1 (test/tls_buf_test.c) = e0e9cd8e3d6e0fb1591877e17362983082742740
 SHA1 (test/tls_client_failure.kc3) = 323e7738d8f05bcdc786f31a770cb58372a41bb5
 SHA1 (test/tls_client_failure_test) = 89c7b8b0d337da8d8a2d64861388fe6a9513d160
-SHA1 (test/tls_client_timeout_test) = c6157767df541cd22236f389177afd82454ae440
 SHA1 (test/tls_test) = e3584f1d09c752df653283d98453b8177fa52840
 SHA1 (test/to_c_test.c) = 9d129a12721c7734d933176cfa146c03dd16ec64
 SHA1 (test/tuple_test.c) = 3f95fab11ced70c505d2af5f3adcbb6b75129bb8
