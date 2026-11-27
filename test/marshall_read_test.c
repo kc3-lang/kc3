@@ -20,6 +20,7 @@
 #include "../libkc3/env.h"
 #include "../libkc3/env_eval.h"
 #include "../libkc3/fact.h"
+#include "../libkc3/facts_cursor.h"
 #include "../libkc3/file.h"
 #include "../libkc3/frame.h"
 #include "../libkc3/ht.h"
@@ -2090,14 +2091,26 @@ TEST_CASE_END(marshall_read_chunks)
 
 TEST_CASE(marshall_read_facts)
 {
+  s_facts_cursor cursor = {0};
+  s_fact *fact;
   s_facts facts = {0};
   s_facts facts_read = {0};
   uw id;
   s_marshall m = {0};
   s_marshall_read mr = {0};
+  s_tag object_c = {0};
+  s_tag object_d = {0};
+  s_tag predicate = {0};
   s_str str = {0};
+  s_tag subject = {0};
   test_context("marshall_read_facts() V3 round trip without log");
   TEST_EQ(facts_init(&facts), &facts);
+  TEST_ASSERT(tag_init_1(&subject, "A"));
+  TEST_ASSERT(tag_init_1(&predicate, "B"));
+  TEST_ASSERT(tag_init_1(&object_c, "C"));
+  TEST_ASSERT(tag_init_1(&object_d, "D"));
+  TEST_ASSERT(facts_add_tags(&facts, &subject, &predicate, &object_c));
+  TEST_ASSERT(facts_add_tags(&facts, &subject, &predicate, &object_d));
   facts.next_id = 42;
   id = facts.id;
   TEST_EQ(marshall_init(&m, 1024 * 1024), &m);
@@ -2108,11 +2121,26 @@ TEST_CASE(marshall_read_facts)
   TEST_EQ(facts_read.id, id);
   TEST_EQ(facts_read.next_id, 42);
   TEST_EQ(facts_read.log, NULL);
+  TEST_EQ(facts_read.index_sp->count, 1);
+  TEST_EQ(facts_index_sp_cursor(&facts_read, &cursor, &subject,
+                                &predicate), &cursor);
+  TEST_ASSERT(cursor.node_is_next);
+  TEST_EQ(facts_cursor_next(&cursor, &fact), &fact);
+  TAG_TEST_EQ(fact->object, &object_c);
+  TEST_EQ(facts_cursor_next(&cursor, &fact), &fact);
+  TAG_TEST_EQ(fact->object, &object_d);
+  TEST_EQ(facts_cursor_next(&cursor, &fact), &fact);
+  TEST_ASSERT(! fact);
+  facts_cursor_clean(&cursor);
   facts_clean(&facts_read);
   marshall_read_clean(&mr);
   str_clean(&str);
   marshall_clean(&m);
   facts_clean(&facts);
+  tag_clean(&object_d);
+  tag_clean(&object_c);
+  tag_clean(&predicate);
+  tag_clean(&subject);
   test_context(NULL);
 }
 TEST_CASE_END(marshall_read_facts)

@@ -115,6 +115,11 @@ s_fact ** facts_find_fact_by_tags (s_facts *facts,
                                    s_tag *predicate,
                                    s_tag *object,
                                    s_fact **dest);
+s_facts_cursor * facts_index_sp_cursor (s_facts *facts,
+                                        s_facts_cursor *cursor,
+                                        s_tag *subject,
+                                        s_tag *predicate);
+bool             facts_index_sp_rebuild (s_facts *facts);
 s_tag **  facts_find_tag (s_facts *facts, s_tag *tag,
                           s_tag **dest);
 sw        facts_log_add (s_log *log, uw id, const s_fact *fact);

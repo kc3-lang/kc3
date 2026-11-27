@@ -233,6 +233,9 @@ typedef struct facts                   s_facts;
 typedef struct facts_acceptor          s_facts_acceptor;
 typedef struct facts_connection        s_facts_connection;
 typedef struct facts_cursor            s_facts_cursor;
+typedef struct facts_cursor_template   s_facts_cursor_template;
+typedef struct facts_index_sp          s_facts_index_sp;
+typedef struct facts_index_sp_item     s_facts_index_sp_item;
 typedef struct facts_log_item          s_facts_log_item;
 typedef struct facts_remove_log        s_facts_remove_log;
 typedef struct facts_spec_cursor       s_facts_spec_cursor;
@@ -1079,6 +1082,25 @@ TYPEDEF_SKIPLIST_NODE(fact, s_fact *);
 
 TYPEDEF_SKIPLIST(fact, s_fact *);
 
+struct facts_cursor_template {
+  s_skiplist__fact      *index;
+  s_skiplist_node__fact *node;
+  s_fact                 start;
+  s_fact                 end;
+};
+
+struct facts_index_sp_item {
+  uw                      hash;
+  s_facts_cursor_template template;
+  s_facts_index_sp_item  *next;
+};
+
+struct facts_index_sp {
+  uw                     count;
+  uw                     max;
+  s_facts_index_sp_item **items;
+};
+
 struct socket_buf {
   struct sockaddr *addr;
   u32              addr_len;
@@ -1106,6 +1128,7 @@ struct facts {
   s_set__tag           tags;
   s_set__fact          facts;
   s_skiplist__fact    *index;
+  s_facts_index_sp    *index_sp;
   s_skiplist__fact    *index_spo;
   s_skiplist__fact    *index_pos;
   s_skiplist__fact    *index_osp;
@@ -1128,6 +1151,7 @@ struct facts_cursor {
   s_facts *facts;
   s_skiplist__fact *index;
   s_skiplist_node__fact *node;
+  bool node_is_next;
   s_fact start;
   s_fact end;
   p_var pvar_subject;

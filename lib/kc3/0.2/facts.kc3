@@ -22,6 +22,7 @@ defmodule Facts do
   defstruct [tags: %Set.Tag{},
              facts: %Set.Fact{},
              index: (Ptr) 0,
+             index_sp: (Ptr) 0,
              index_spo: (Ptr) 0,
              index_pos: (Ptr) 0,
              index_osp: (Ptr) 0,

@@ -15,6 +15,7 @@
 #include "buf.h"
 #include "buf_inspect.h"
 #include "env.h"
+#include "facts.h"
 #include "facts_cursor.h"
 #include "facts_spec.h"
 #include "facts_with.h"
@@ -145,14 +146,21 @@ s_facts_cursor * facts_with_1_2 (s_facts *facts,
   while (end.object->type == TAG_PVAR &&
          end.object->data.td_pvar->bound)
     end.object = &end.object->data.td_pvar->tag;
-  if (! pvar_subject && pvar_object)
-    tree = facts->index_spo;
-  else if (! pvar_predicate)
-    tree = facts->index_pos;
-  else
-    tree = facts->index_osp;
-  if (! facts_cursor_init(facts, cursor, tree, &start, &end))
-    return NULL;
+  if (! pvar_subject && ! pvar_predicate && pvar_object) {
+    if (! facts_index_sp_cursor(facts, cursor, start.subject,
+                                start.predicate))
+      return NULL;
+  }
+  else {
+    if (! pvar_subject && pvar_object)
+      tree = facts->index_spo;
+    else if (! pvar_predicate)
+      tree = facts->index_pos;
+    else
+      tree = facts->index_osp;
+    if (! facts_cursor_init(facts, cursor, tree, &start, &end))
+      return NULL;
+  }
   if ((pvar_subject &&
        ! pvar_init_copy(&cursor->pvar_subject, &pvar_subject)) ||
       (pvar_predicate &&

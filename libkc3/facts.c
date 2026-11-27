@@ -38,6 +38,7 @@
 #include "facts_transaction.h"
 #include "facts_with.h"
 #include "file.h"
+#include "hash.h"
 #include "io.h"
 #include "list.h"
 #include "log.h"
@@ -51,6 +52,7 @@
 #include "set__tag.h"
 #include "set_cursor__fact.h"
 #include "skiplist__fact.h"
+#include "skiplist_node__fact.h"
 #include "str.h"
 #include "sym.h"
 #include "tag.h"
@@ -81,6 +83,231 @@ static uw              g_facts_opened_count;
 #if HAVE_PTHREAD
 static pthread_mutex_t g_facts_opened_mutex = PTHREAD_MUTEX_INITIALIZER;
 #endif
+
+#define FACTS_INDEX_SP_INITIAL_SIZE 1024
+
+static bool facts_index_sp_hash (const s_tag *subject,
+                                 const s_tag *predicate, uw *dest)
+{
+  t_hash hash;
+  assert(subject);
+  assert(predicate);
+  assert(dest);
+  hash_init(&hash);
+  if (! hash_update_tag(&hash, subject) ||
+      ! hash_update_tag(&hash, predicate)) {
+    hash_clean(&hash);
+    return false;
+  }
+  *dest = hash_to_uw(&hash);
+  hash_clean(&hash);
+  return true;
+}
+
+static s_facts_index_sp_item ** facts_index_sp_find
+(s_facts_index_sp *index, const s_tag *subject,
+ const s_tag *predicate, uw hash)
+{
+  s_facts_index_sp_item **item;
+  assert(index);
+  assert(index->max);
+  item = index->items + hash % index->max;
+  while (*item &&
+         ((*item)->hash != hash ||
+          compare_tag((*item)->template.start.subject, subject) ||
+          compare_tag((*item)->template.start.predicate, predicate)))
+    item = &(*item)->next;
+  return item;
+}
+
+static s_facts_index_sp * facts_index_sp_new (uw max)
+{
+  s_facts_index_sp *index;
+  assert(max);
+  if (max > UW_MAX / sizeof(s_facts_index_sp_item *))
+    return NULL;
+  if (! (index = alloc(sizeof(s_facts_index_sp))))
+    return NULL;
+  if (! (index->items = alloc(max *
+                              sizeof(s_facts_index_sp_item *)))) {
+    alloc_free(index);
+    return NULL;
+  }
+  index->max = max;
+  return index;
+}
+
+static void facts_index_sp_delete (s_facts_index_sp *index)
+{
+  s_facts_index_sp_item *item;
+  s_facts_index_sp_item *next;
+  uw i;
+  if (! index)
+    return;
+  i = 0;
+  while (i < index->max) {
+    item = index->items[i];
+    while (item) {
+      next = item->next;
+      alloc_free(item);
+      item = next;
+    }
+    i++;
+  }
+  alloc_free(index->items);
+  alloc_free(index);
+}
+
+static bool facts_index_sp_resize (s_facts_index_sp *index, uw max)
+{
+  uw bucket;
+  uw i;
+  s_facts_index_sp_item *item;
+  s_facts_index_sp_item *next;
+  s_facts_index_sp_item **items;
+  assert(index);
+  assert(max);
+  if (max > UW_MAX / sizeof(s_facts_index_sp_item *))
+    return false;
+  if (! (items = alloc(max * sizeof(s_facts_index_sp_item *))))
+    return false;
+  i = 0;
+  while (i < index->max) {
+    item = index->items[i];
+    while (item) {
+      next = item->next;
+      bucket = item->hash % max;
+      item->next = items[bucket];
+      items[bucket] = item;
+      item = next;
+    }
+    i++;
+  }
+  alloc_free(index->items);
+  index->items = items;
+  index->max = max;
+  return true;
+}
+
+static bool facts_index_sp_add (s_facts *facts,
+                                s_skiplist_node__fact *node)
+{
+  uw hash;
+  s_facts_index_sp_item **item;
+  s_facts_index_sp_item *item_new;
+  s_fact *fact;
+  assert(facts);
+  assert(facts->index_sp);
+  assert(node);
+  assert(node->fact);
+  fact = node->fact;
+  if (! facts_index_sp_hash(fact->subject, fact->predicate, &hash))
+    return false;
+  item = facts_index_sp_find(facts->index_sp, fact->subject,
+                             fact->predicate, hash);
+  if (*item) {
+    if (compare_fact_spo(fact, (*item)->template.node->fact) < 0)
+      (*item)->template.node = node;
+    return true;
+  }
+  if (facts->index_sp->count >= facts->index_sp->max * 3 / 4) {
+    if (facts->index_sp->max > UW_MAX / 2 ||
+        ! facts_index_sp_resize(facts->index_sp,
+                                facts->index_sp->max * 2))
+      return false;
+    item = facts_index_sp_find(facts->index_sp, fact->subject,
+                               fact->predicate, hash);
+  }
+  if (! (item_new = alloc(sizeof(s_facts_index_sp_item))))
+    return false;
+  item_new->hash = hash;
+  item_new->template.index = facts->index_spo;
+  item_new->template.node = node;
+  item_new->template.start.subject = fact->subject;
+  item_new->template.start.predicate = fact->predicate;
+  item_new->template.start.object = TAG_FIRST;
+  item_new->template.end.subject = fact->subject;
+  item_new->template.end.predicate = fact->predicate;
+  item_new->template.end.object = TAG_LAST;
+  item_new->next = *item;
+  *item = item_new;
+  facts->index_sp->count++;
+  return true;
+}
+
+static bool facts_index_sp_remove (s_facts *facts, const s_fact *fact)
+{
+  uw hash;
+  s_facts_index_sp_item **item;
+  s_facts_index_sp_item *old;
+  s_skiplist_node__fact *next;
+  assert(facts);
+  assert(facts->index_sp);
+  assert(fact);
+  if (! facts_index_sp_hash(fact->subject, fact->predicate, &hash))
+    return false;
+  item = facts_index_sp_find(facts->index_sp, fact->subject,
+                             fact->predicate, hash);
+  if (! *item)
+    return false;
+  if ((*item)->template.node->fact != fact)
+    return true;
+  next = SKIPLIST_NODE_NEXT__fact((*item)->template.node, 0);
+  if (next &&
+      ! compare_tag(next->fact->subject, fact->subject) &&
+      ! compare_tag(next->fact->predicate, fact->predicate)) {
+    (*item)->template.node = next;
+    return true;
+  }
+  old = *item;
+  *item = old->next;
+  alloc_free(old);
+  facts->index_sp->count--;
+  return true;
+}
+
+bool facts_index_sp_rebuild (s_facts *facts)
+{
+  s_skiplist_node__fact *node;
+  s_facts_index_sp *index;
+  assert(facts);
+  assert(facts->index_spo);
+  if (! (index = facts_index_sp_new(FACTS_INDEX_SP_INITIAL_SIZE)))
+    return false;
+  facts_index_sp_delete(facts->index_sp);
+  facts->index_sp = index;
+  node = SKIPLIST_NODE_NEXT__fact(facts->index_spo->head, 0);
+  while (node) {
+    if (! facts_index_sp_add(facts, node)) {
+      facts_index_sp_delete(facts->index_sp);
+      facts->index_sp = NULL;
+      return false;
+    }
+    node = SKIPLIST_NODE_NEXT__fact(node, 0);
+  }
+  return true;
+}
+
+s_facts_cursor * facts_index_sp_cursor (s_facts *facts,
+                                        s_facts_cursor *cursor,
+                                        s_tag *subject,
+                                        s_tag *predicate)
+{
+  uw hash;
+  s_facts_index_sp_item **item;
+  assert(facts);
+  assert(facts->index_sp);
+  assert(cursor);
+  assert(subject);
+  assert(predicate);
+  if (! facts_index_sp_hash(subject, predicate, &hash))
+    return NULL;
+  item = facts_index_sp_find(facts->index_sp, subject, predicate, hash);
+  return facts_cursor_init_template(facts, cursor,
+                                    *item ? &(*item)->template : NULL,
+                                    facts->index_spo,
+                                    subject, predicate);
+}
 
 static void facts_opened_lock (void)
 {
@@ -310,6 +537,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
   s_fact tmp = {0};
   s_fact *f = NULL;
   s_set_item__fact *item;
+  s_skiplist_node__fact *node_spo;
   assert(facts);
   assert(fact);
   if (fact->id == UW_MAX)
@@ -385,7 +613,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
     set_remove__fact(&facts->facts, f);
     goto ko;
   }
-  if (! skiplist_insert__fact(facts->index_spo, f)) {
+  if (! (node_spo = skiplist_insert__fact(facts->index_spo, f))) {
     err_puts("facts_add_fact_id: skiplist_insert__fact spo");
     assert(! "facts_add_fact_id: skiplist_insert__fact spo");
     skiplist_remove__fact(facts->index, f);
@@ -409,9 +637,20 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
     set_remove__fact(&facts->facts, f);
     goto ko;
   }
+  if (! facts_index_sp_add(facts, node_spo)) {
+    err_puts("facts_add_fact_id: facts_index_sp_add");
+    assert(! "facts_add_fact_id: facts_index_sp_add");
+    skiplist_remove__fact(facts->index, f);
+    skiplist_remove__fact(facts->index_spo, f);
+    skiplist_remove__fact(facts->index_pos, f);
+    skiplist_remove__fact(facts->index_osp, f);
+    set_remove__fact(&facts->facts, f);
+    goto ko;
+  }
   if (! facts->transaction && facts->log &&
       facts_log_add(facts->log, tmp.id, &tmp) < 0) {
     err_puts("facts_add_fact_id: facts_log_add");
+    facts_index_sp_remove(facts, f);
     skiplist_remove__fact(facts->index, f);
     skiplist_remove__fact(facts->index_spo, f);
     skiplist_remove__fact(facts->index_pos, f);
@@ -444,6 +683,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
   s_fact tmp = {0};
   s_fact *f = NULL;
   s_set_item__fact *item;
+  s_skiplist_node__fact *node_spo;
   assert(facts);
   assert(fact);
 #if HAVE_PTHREAD
@@ -516,7 +756,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
     set_remove__fact(&facts->facts, f);
     goto ko;
   }
-  if (! skiplist_insert__fact(facts->index_spo, f)) {
+  if (! (node_spo = skiplist_insert__fact(facts->index_spo, f))) {
     err_puts("facts_add_fact_local: skiplist_insert__fact spo");
     assert(! "facts_add_fact_local: skiplist_insert__fact spo");
     skiplist_remove__fact(facts->index, f);
@@ -540,9 +780,20 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
     set_remove__fact(&facts->facts, f);
     goto ko;
   }
+  if (! facts_index_sp_add(facts, node_spo)) {
+    err_puts("facts_add_fact_local: facts_index_sp_add");
+    assert(! "facts_add_fact_local: facts_index_sp_add");
+    skiplist_remove__fact(facts->index, f);
+    skiplist_remove__fact(facts->index_spo, f);
+    skiplist_remove__fact(facts->index_pos, f);
+    skiplist_remove__fact(facts->index_osp, f);
+    set_remove__fact(&facts->facts, f);
+    goto ko;
+  }
   if (! facts->transaction && facts->log &&
       facts_log_add(facts->log, tmp.id, &tmp) < 0) {
     err_puts("facts_add_fact_local: facts_log_add");
+    facts_index_sp_remove(facts, f);
     skiplist_remove__fact(facts->index, f);
     skiplist_remove__fact(facts->index_spo, f);
     skiplist_remove__fact(facts->index_pos, f);
@@ -631,6 +882,7 @@ void facts_clean (s_facts *facts)
     log = next;
   }
   facts->remove_log = NULL;
+  facts_index_sp_delete(facts->index_sp);
   skiplist_delete__fact(facts->index);
   skiplist_delete__fact(facts->index_osp);
   skiplist_delete__fact(facts->index_pos);
@@ -1090,6 +1342,9 @@ s_facts * facts_init (s_facts *facts)
   facts->index_osp = skiplist_new__fact(max_height, spacing);
   assert(facts->index_osp);
   facts->index_osp->compare = compare_fact_osp;
+  // sp pattern index
+  facts->index_sp = facts_index_sp_new(FACTS_INDEX_SP_INITIAL_SIZE);
+  assert(facts->index_sp);
   facts->next_id = 1;
   facts->ref_count = 1;
 #if HAVE_PTHREAD
@@ -2265,6 +2520,11 @@ static bool * facts_remove_fact_internal (s_facts *facts,
         err_inspect_sw(found->object->data.td_pvar->ref_count);
         err_write_1("\n");
       }
+    }
+    if (! facts_index_sp_remove(facts, found)) {
+      err_puts("facts_remove_fact_local: facts_index_sp_remove");
+      assert(! "facts_remove_fact_local: facts_index_sp_remove");
+      goto ko;
     }
     if (! skiplist_remove__fact(facts->index_spo, found)) {
       err_puts("facts_remove_fact_local: skiplist_remove index_spo");

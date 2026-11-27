@@ -22,6 +22,10 @@ s_facts_cursor * facts_cursor_init (s_facts *facts,
                                     s_skiplist__fact *tree,
                                     s_fact *start,
                                     s_fact *end);
+s_facts_cursor * facts_cursor_init_template
+(s_facts *facts, s_facts_cursor *cursor,
+ const s_facts_cursor_template *template,
+ s_skiplist__fact *index, s_tag *subject, s_tag *predicate);
 
 /* Modifiers */
 #if HAVE_PTHREAD

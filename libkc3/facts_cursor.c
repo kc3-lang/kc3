@@ -106,6 +106,42 @@ s_facts_cursor * facts_cursor_init (s_facts *facts,
   return cursor;
 }
 
+s_facts_cursor * facts_cursor_init_template
+(s_facts *facts, s_facts_cursor *cursor,
+ const s_facts_cursor_template *template,
+ s_skiplist__fact *index, s_tag *subject, s_tag *predicate)
+{
+  s_facts_cursor tmp = {0};
+  assert(facts);
+  assert(cursor);
+  assert(index);
+  assert(subject);
+  assert(predicate);
+  tmp.facts = facts;
+  tmp.index = index;
+  tmp.node_is_next = true;
+  if (template) {
+    tmp.index = template->index;
+    tmp.node = template->node;
+    tmp.start = template->start;
+    tmp.end = template->end;
+  }
+  else {
+    tmp.start.subject = subject;
+    tmp.start.predicate = predicate;
+    tmp.start.object = TAG_FIRST;
+    tmp.end.subject = subject;
+    tmp.end.predicate = predicate;
+    tmp.end.object = TAG_LAST;
+  }
+  *cursor = tmp;
+#if HAVE_PTHREAD
+  if (! facts_cursor_lock_init(cursor))
+    return NULL;
+#endif
+  return cursor;
+}
+
 #if HAVE_PTHREAD
 
 s_facts_cursor * facts_cursor_lock (s_facts_cursor *cursor)
@@ -168,7 +204,9 @@ s_fact ** facts_cursor_next (s_facts_cursor *cursor,
   if (! facts_cursor_lock(cursor))
     return NULL;
 #endif
-  if (cursor->node) {
+  if (cursor->node && cursor->node_is_next)
+    cursor->node_is_next = false;
+  else if (cursor->node) {
   next:
     cursor->node = SKIPLIST_NODE_NEXT__fact(cursor->node, 0);
     if (cursor->node &&

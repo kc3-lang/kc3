@@ -1295,6 +1295,10 @@ s_marshall_read * marshall_read_facts_1 (s_marshall_read *mr,
   facts->index_spo->compare = compare_fact_spo;
   facts->index_pos->compare = compare_fact_pos;
   facts->index_osp->compare = compare_fact_osp;
+  if (! facts_index_sp_rebuild(facts)) {
+    err_puts("marshall_read_facts_1: facts_index_sp_rebuild");
+    return NULL;
+  }
   facts->ref_count = 1;
 #if HAVE_PTHREAD
   rwlock_init(&facts->rwlock);

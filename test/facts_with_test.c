@@ -246,6 +246,7 @@ TEST_CASE_END(facts_with_)
 
 TEST_CASE(facts_with_tags)
 {
+  bool b;
   s_facts_cursor cursor;
   s_fact *f;
   s_fact fact;
@@ -266,6 +267,7 @@ TEST_CASE(facts_with_tags)
   facts_add_tags(&facts, tag, tag + 4, tag + 3);
   facts_add_tags(&facts, tag + 5, tag + 1, tag + 2);
   facts_add_tags(&facts, tag + 6, tag + 7, tag + 2);
+  TEST_EQ(facts.index_sp->count, 4);
   i = 0;
   facts_with_tags(&facts, &cursor,
                   tag_init_pvar(&subject, &g_sym_Tag),
@@ -329,6 +331,53 @@ TEST_CASE(facts_with_tags)
   FACT_TEST_EQ(&fact, f);
   TEST_EQ(facts_cursor_next(&cursor, &f), &f);
   TEST_ASSERT(! f);
+  TEST_ASSERT(facts_add_tags(&facts, tag, tag + 1, tag));
+  TEST_EQ(facts.index_sp->count, 4);
+  facts_with_tags(&facts, &cursor,
+                  tag,
+                  tag + 1,
+                  tag_init_pvar(&object, &g_sym_Tag));
+  TEST_ASSERT(cursor.node_is_next);
+  fact_init(&fact, tag, tag + 1, tag);
+  TEST_EQ(facts_cursor_next(&cursor, &f), &f);
+  FACT_TEST_EQ(&fact, f);
+  fact_init(&fact, tag, tag + 1, tag + 2);
+  TEST_EQ(facts_cursor_next(&cursor, &f), &f);
+  FACT_TEST_EQ(&fact, f);
+  fact_init(&fact, tag, tag + 1, tag + 3);
+  TEST_EQ(facts_cursor_next(&cursor, &f), &f);
+  FACT_TEST_EQ(&fact, f);
+  TEST_EQ(facts_cursor_next(&cursor, &f), &f);
+  TEST_ASSERT(! f);
+  tag_clean(&object);
+  TEST_EQ(facts_remove_fact_tags(&facts, tag, tag + 1, tag, &b), &b);
+  TEST_ASSERT(b);
+  TEST_EQ(facts.index_sp->count, 4);
+  TEST_EQ(facts_remove_fact_tags(&facts, tag, tag + 1, tag + 2, &b),
+          &b);
+  TEST_ASSERT(b);
+  TEST_EQ(facts.index_sp->count, 4);
+  facts_with_tags(&facts, &cursor,
+                  tag,
+                  tag + 1,
+                  tag_init_pvar(&object, &g_sym_Tag));
+  fact_init(&fact, tag, tag + 1, tag + 3);
+  TEST_EQ(facts_cursor_next(&cursor, &f), &f);
+  FACT_TEST_EQ(&fact, f);
+  TEST_EQ(facts_cursor_next(&cursor, &f), &f);
+  TEST_ASSERT(! f);
+  tag_clean(&object);
+  TEST_EQ(facts_remove_fact_tags(&facts, tag, tag + 1, tag + 3, &b),
+          &b);
+  TEST_ASSERT(b);
+  TEST_EQ(facts.index_sp->count, 3);
+  facts_with_tags(&facts, &cursor,
+                  tag,
+                  tag + 1,
+                  tag_init_pvar(&object, &g_sym_Tag));
+  TEST_EQ(facts_cursor_next(&cursor, &f), &f);
+  TEST_ASSERT(! f);
+  tag_clean(&object);
   facts_clean(&facts);
 }
 TEST_CASE_END(facts_with_tags)
