@@ -114,8 +114,8 @@ static s_facts_index_sp_item ** facts_index_sp_find
   item = index->items + hash % index->max;
   while (*item &&
          ((*item)->hash != hash ||
-          compare_tag((*item)->template.start.subject, subject) ||
-          compare_tag((*item)->template.start.predicate, predicate)))
+          compare_tag((*item)->cursor_template.start.subject, subject) ||
+          compare_tag((*item)->cursor_template.start.predicate, predicate)))
     item = &(*item)->next;
   return item;
 }
@@ -206,8 +206,8 @@ static bool facts_index_sp_add (s_facts *facts,
   item = facts_index_sp_find(facts->index_sp, fact->subject,
                              fact->predicate, hash);
   if (*item) {
-    if (compare_fact_spo(fact, (*item)->template.node->fact) < 0)
-      (*item)->template.node = node;
+    if (compare_fact_spo(fact, (*item)->cursor_template.node->fact) < 0)
+      (*item)->cursor_template.node = node;
     return true;
   }
   if (facts->index_sp->count >= facts->index_sp->max * 3 / 4) {
@@ -221,14 +221,14 @@ static bool facts_index_sp_add (s_facts *facts,
   if (! (item_new = alloc(sizeof(s_facts_index_sp_item))))
     return false;
   item_new->hash = hash;
-  item_new->template.index = facts->index_spo;
-  item_new->template.node = node;
-  item_new->template.start.subject = fact->subject;
-  item_new->template.start.predicate = fact->predicate;
-  item_new->template.start.object = TAG_FIRST;
-  item_new->template.end.subject = fact->subject;
-  item_new->template.end.predicate = fact->predicate;
-  item_new->template.end.object = TAG_LAST;
+  item_new->cursor_template.index = facts->index_spo;
+  item_new->cursor_template.node = node;
+  item_new->cursor_template.start.subject = fact->subject;
+  item_new->cursor_template.start.predicate = fact->predicate;
+  item_new->cursor_template.start.object = TAG_FIRST;
+  item_new->cursor_template.end.subject = fact->subject;
+  item_new->cursor_template.end.predicate = fact->predicate;
+  item_new->cursor_template.end.object = TAG_LAST;
   item_new->next = *item;
   *item = item_new;
   facts->index_sp->count++;
@@ -250,13 +250,13 @@ static bool facts_index_sp_remove (s_facts *facts, const s_fact *fact)
                              fact->predicate, hash);
   if (! *item)
     return false;
-  if ((*item)->template.node->fact != fact)
+  if ((*item)->cursor_template.node->fact != fact)
     return true;
-  next = SKIPLIST_NODE_NEXT__fact((*item)->template.node, 0);
+  next = SKIPLIST_NODE_NEXT__fact((*item)->cursor_template.node, 0);
   if (next &&
       ! compare_tag(next->fact->subject, fact->subject) &&
       ! compare_tag(next->fact->predicate, fact->predicate)) {
-    (*item)->template.node = next;
+    (*item)->cursor_template.node = next;
     return true;
   }
   old = *item;
@@ -304,7 +304,7 @@ s_facts_cursor * facts_index_sp_cursor (s_facts *facts,
     return NULL;
   item = facts_index_sp_find(facts->index_sp, subject, predicate, hash);
   return facts_cursor_init_template(facts, cursor,
-                                    *item ? &(*item)->template : NULL,
+                                    *item ? &(*item)->cursor_template : NULL,
                                     facts->index_spo,
                                     subject, predicate);
 }

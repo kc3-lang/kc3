@@ -108,7 +108,7 @@ s_facts_cursor * facts_cursor_init (s_facts *facts,
 
 s_facts_cursor * facts_cursor_init_template
 (s_facts *facts, s_facts_cursor *cursor,
- const s_facts_cursor_template *template,
+ const s_facts_cursor_template *cursor_template,
  s_skiplist__fact *index, s_tag *subject, s_tag *predicate)
 {
   s_facts_cursor tmp = {0};
@@ -120,11 +120,11 @@ s_facts_cursor * facts_cursor_init_template
   tmp.facts = facts;
   tmp.index = index;
   tmp.node_is_next = true;
-  if (template) {
-    tmp.index = template->index;
-    tmp.node = template->node;
-    tmp.start = template->start;
-    tmp.end = template->end;
+  if (cursor_template) {
+    tmp.index = cursor_template->index;
+    tmp.node = cursor_template->node;
+    tmp.start = cursor_template->start;
+    tmp.end = cursor_template->end;
   }
   else {
     tmp.start.subject = subject;

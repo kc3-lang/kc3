@@ -1091,7 +1091,7 @@ struct facts_cursor_template {
 
 struct facts_index_sp_item {
   uw                      hash;
-  s_facts_cursor_template template;
+  s_facts_cursor_template cursor_template;
   s_facts_index_sp_item  *next;
 };
 
