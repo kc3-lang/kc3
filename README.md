@@ -1,5 +1,7 @@
 # KC3 v0.2.0-git
 
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kc3-lang/kc3)
+
 A programming language providing and relying on facts-db.
 
 KC3 is a programming language with meta-programmation and a graph

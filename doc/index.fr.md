@@ -32,3 +32,6 @@ permettra.
 [kmx.io](https://www.kmx.io/) : la société à l'origine du développement de KC3.
 
 [kmxgit](https://git.kmx.io/) : dépôt de code source et projets liés à KC3.
+
+[KC3 sur DeepWiki](https://deepwiki.com/kc3-lang/kc3) : wiki généré à partir des
+sources de KC3, que l’on peut aussi interroger.
