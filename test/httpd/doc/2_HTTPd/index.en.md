@@ -42,7 +42,7 @@ starting in the `test/httpd` working directory.
 
 This directory contains an example of configuring and using `kc3_httpd`.
 
-Static files are served from ./static and is mapped to root URL (`/`).
+Static files are served from ./static and are mapped to root URL (`/`).
 
 Documentation in Markdown and HTML format is served from the `/doc/` URL.
 The documentation has a custom route defined in `./config/routes.kc3`,
