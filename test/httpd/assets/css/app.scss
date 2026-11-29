@@ -25,10 +25,17 @@ $code-font-size: 1.1rem;
 div.page {
     padding-left: 0;
     padding-top: 3rem;
+    // rows without a .container keep negative margins
+    & > .row {
+        --bs-gutter-x: 0;
+    }
+    // let code blocks scroll instead of stretching their column
+    .row > * {
+        min-width: 0;
+    }
 }
 /* reset */
 pre {
-    overflow: visible;
     code { overflow-x: visible; }
     code.hljs { overflow-x: visible; }
 }
