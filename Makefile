@@ -1820,6 +1820,11 @@ test_libkc3: lib_links
 	${MAKE} -C libkc3 build
 	${MAKE} -C test test_libkc3
 
+test_libkc3_asan: lib_links_asan
+	${MAKE} -C libtommath asan
+	${MAKE} -C libkc3 asan
+	${MAKE} -C test test_libkc3_asan
+
 test_libkc3_cov: lib_links_cov
 	${MAKE} -C libtommath cov
 	${MAKE} -C libkc3 cov
