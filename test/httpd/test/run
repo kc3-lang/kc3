@@ -105,6 +105,7 @@ test_http_status "200 HEAD /" HEAD "/" 200
 test_http_header "Server: header" GET "/" "Server" "kc3_httpd"
 test_http_header "Connection: keep-alive" GET "/" "Connection" "keep-alive"
 test_http_body_contains "GET / contains html" GET "/" "<html"
+test_http_body_contains "GET /fr/ declares French" GET "/fr/" '<html lang="fr">'
 test_http_body_contains "404 page contains Not Found" GET "/nonexistent" "Not Found"
 sleep 10
 test_httpd_sigint_shutdown
