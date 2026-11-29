@@ -32043,6 +32043,28 @@ code.hljs {
   margin: 0 auto;
   max-width: 540px;
 }
+@media only screen and (max-width: 767.98px) {
+  .kc3 {
+    background-size: cover;
+  }
+  .kc3 .kc3-1 {
+    width: auto;
+    height: auto;
+    margin: 5% 4% 15% 4%;
+    padding: 0;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+  .kc3 .kc3-1 a.btn {
+    font-size: 1.25rem;
+  }
+  .kc3 .kc3-1 p, .kc3 .kc3-1 ul {
+    margin-bottom: 1rem;
+  }
+  .kc3 .kc3-1 > div {
+    padding: 1.25rem;
+  }
+}
 
 .flash-error {
   color: #d00;
@@ -32104,11 +32126,14 @@ div.page {
   padding-left: 0;
   padding-top: 3rem;
 }
+div.page > .row {
+  --bs-gutter-x: 0;
+}
+div.page .row > * {
+  min-width: 0;
+}
 
 /* reset */
-pre {
-  overflow: visible;
-}
 pre code {
   overflow-x: visible;
 }
