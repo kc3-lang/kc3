@@ -102,7 +102,7 @@
     <a href="https://www.kmx.io/" target="_blank"><i class="fas fa-circle"></i> Copyright from 2020 to 2026 kmx.io</a> &nbsp; &nbsp;
     <a href="mailto:contact@kmx.io"><i class="fas fa-envelope"></i> mail</a> &nbsp; &nbsp;
     <a href="https://discord.gg/nUAr57YKsh" target="_blank"><i class="fab fa-discord"></i> discord</a>
-    <a href="https://kc3-lang.org/" class="right">kc3_httpd <%= HTTPd.version %></a>
+    <a href="https://kc3-lang.org/<%= if locale != "en" do "#{locale}/" end %>" class="right">kc3_httpd <%= HTTPd.version %></a>
     <div class="clear"></div>
   </div>
 </footer>
