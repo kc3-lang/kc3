@@ -1,5 +1,24 @@
 # KC3 v0.2.0-git
 
+[![Version](https://img.shields.io/badge/version-0.2.0--git-blue)](kc3.version)
+[![Language](https://img.shields.io/badge/language-C-A8B9CC?logo=c&logoColor=white)](libkc3)
+[![License](https://img.shields.io/badge/license-kmx.io-orange)](LICENSE.md)
+
+[![OpenBSD](https://img.shields.io/badge/OpenBSD-supported-F2CA30?logo=openbsd&logoColor=black)](https://kc3-lang.org/doc/3_Guides/3.1_Install)
+[![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black)](https://kc3-lang.org/doc/3_Guides/3.1_Install)
+[![macOS](https://img.shields.io/badge/macOS-supported-000000?logo=apple&logoColor=white)](https://kc3-lang.org/doc/3_Guides/3.1_Install)
+[![Windows](https://img.shields.io/badge/Windows-MSYS2-0078D6?logo=windows&logoColor=white)](https://kc3-lang.org/doc/3_Guides/3.1_Install)
+![Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-lightgrey)
+
+[![Website](https://img.shields.io/badge/site-kc3--lang.org-242124)](https://kc3-lang.org/)
+[![Discord](https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white)](https://discord.gg/A4MWkpUDsG)
+[![Codeberg](https://img.shields.io/badge/mirror-Codeberg-2185D0?logo=codeberg&logoColor=white)](https://codeberg.org/kc3-lang/kc3)
+[![Hosted on OpenBSD](https://img.shields.io/badge/hosted%20on-OpenBSD-F2CA30?logo=openbsd&logoColor=black)](https://kmx.io)
+[![Made by](https://img.shields.io/badge/made%20by-kmx.io-242124)](https://kmx.io)
+
+[![Stars](https://img.shields.io/github/stars/kc3-lang/kc3?style=flat)](https://github.com/kc3-lang/kc3/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/kc3-lang/kc3)](https://github.com/kc3-lang/kc3/commits/master)
+
 A programming language providing and relying on facts-db.
 
 KC3 is a programming language with meta-programmation and a graph
