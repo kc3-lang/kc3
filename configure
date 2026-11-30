@@ -79,6 +79,16 @@ else
 fi
 echo "HAVE_GL = $HAVE_GL" >> ${CONFIG_MK}
 
+if [ "x$HAVE_LIBGIT2" = "x" ]; then
+    if pkg-config --atleast-version=1.2.0 libgit2; then
+        HAVE_LIBGIT2=true
+    else
+        HAVE_LIBGIT2=false
+        echo "libgit2 >= 1.2.0 not found, git will not be built" >&2
+    fi
+fi
+echo "HAVE_LIBGIT2 = $HAVE_LIBGIT2" >> ${CONFIG_MK}
+
 update_config_sh
 update_config_mk
 update_makefile
@@ -88,7 +98,6 @@ SUBDIRS="
 ekc3
 event
 event_poll
-git
 http
 httpd
 ikc3
@@ -117,6 +126,11 @@ if $HAVE_GL; then
     SUBDIRS="$SUBDIRS
 gl
 window"
+fi
+
+if $HAVE_LIBGIT2; then
+    SUBDIRS="$SUBDIRS
+git"
 fi
 
 config_subdirs $SUBDIRS
