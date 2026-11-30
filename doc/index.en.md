@@ -31,3 +31,6 @@ maintains the KC3 programming language.
 
 [kmxgit](https://git.kmx.io/) is the git forge by kmx.io where we
 host the [KC3 sources git repository](https://git.kmx.io/kc3-lang/kc3).
+
+[KC3 on DeepWiki](https://deepwiki.com/kc3-lang/kc3) is a wiki generated
+from the KC3 sources, which you can also ask questions.
