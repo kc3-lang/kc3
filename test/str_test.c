@@ -57,7 +57,7 @@
     TEST_EQ(str_init_ ## name(&str, expected), &str);                  \
     TEST_EQ(strchr(str.ptr.p_pchar, 'e'), NULL);                       \
     TEST_EQ(strchr(str.ptr.p_pchar, 'E'), NULL);                       \
-    TEST_EQ(parse(str.ptr.p_pchar, &end), expected);                   \
+    TEST_ASSERT(parse(str.ptr.p_pchar, &end) == expected);         \
     TEST_EQ(*end, 0);                                                  \
     str_clean(&str);                                                   \
     test_context(NULL);                                                \
