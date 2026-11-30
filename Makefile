@@ -24,7 +24,7 @@ all:
 	${MAKE} -C ekc3 all
 	${MAKE} -C event all
 	${MAKE} -C event_poll all
-	${MAKE} -C git all
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git all; fi
 	${MAKE} -C image all
 	${MAKE} -C json all
 	if [ "x${ARCH}" = "xopenbsd" ]; then ${MAKE} -C kqueue; fi
@@ -65,7 +65,7 @@ asan:
 	${MAKE} -C ekc3 asan
 	${MAKE} -C event asan
 	${MAKE} -C event_poll asan
-	${MAKE} -C git asan
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git asan; fi
 	${MAKE} -C image asan
 	${MAKE} -C json asan
 	${MAKE} -C markdown asan
@@ -97,7 +97,7 @@ build:
 	${MAKE} -C ekc3 build
 	${MAKE} -C event build
 	${MAKE} -C event_poll build
-	${MAKE} -C git build
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git build; fi
 	${MAKE} -C image build
 	${MAKE} -C json build
 	if [ "x${ARCH}" = "xopenbsd" ]; then ${MAKE} -C kqueue build; fi
@@ -127,7 +127,7 @@ clean::
 	${MAKE} -C ekc3 clean
 	${MAKE} -C event clean
 	${MAKE} -C event_poll clean
-	${MAKE} -C git clean
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git clean; fi
 	${MAKE} -C image clean
 	${MAKE} -C json clean
 	if [ "x${ARCH}" = "xopenbsd" ]; then ${MAKE} -C kqueue clean; fi
@@ -154,7 +154,7 @@ clean_cov::
 	${MAKE} -C ekc3 clean_cov
 	${MAKE} -C event clean_cov
 	${MAKE} -C event_poll clean_cov
-	${MAKE} -C git clean_cov
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git clean_cov; fi
 	${MAKE} -C image clean_cov
 	${MAKE} -C json clean_cov
 	if [ "x${ARCH}" = "xopenbsd" ]; then ${MAKE} -C kqueue clean_cov; fi
@@ -191,7 +191,7 @@ cov:
 	${MAKE} -C ekc3 cov
 	${MAKE} -C event cov
 	${MAKE} -C event_poll cov
-	${MAKE} -C git cov
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git cov; fi
 	${MAKE} -C image cov
 	${MAKE} -C json cov
 	if [ "x${ARCH}" = "xopenbsd" ]; then ${MAKE} -C kqueue cov; fi
@@ -225,7 +225,7 @@ debug:
 	${MAKE} -C ekc3 debug
 	${MAKE} -C event debug
 	${MAKE} -C event_poll debug
-	${MAKE} -C git debug
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git debug; fi
 	${MAKE} -C image debug
 	${MAKE} -C json debug
 	if [ "x${ARCH}" = "xopenbsd" ]; then ${MAKE} -C kqueue debug; fi
@@ -395,7 +395,7 @@ distclean::
 	${MAKE} -C ekc3 distclean
 	${MAKE} -C event distclean
 	${MAKE} -C event_poll distclean
-	${MAKE} -C git distclean
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git distclean; fi
 	${MAKE} -C image distclean
 	${MAKE} -C json distclean
 	${MAKE} -C markdown distclean
@@ -513,7 +513,7 @@ gcovr:
 	${MAKE} -C kc3s gcovr
 	${MAKE} -C ekc3 gcovr
 	${MAKE} -C event gcovr
-	${MAKE} -C git gcovr
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git gcovr; fi
 	${MAKE} -C image gcovr
 	${MAKE} -C json gcovr
 	${MAKE} -C markdown gcovr
@@ -597,7 +597,7 @@ gdb_test_httpd_asan: lib_links_asan
 	${MAKE} -C ekc3 asan
 	${MAKE} -C event asan
 	${MAKE} -C event_poll asan
-	${MAKE} -C git asan
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git asan; fi
 	${MAKE} -C image asan
 	${MAKE} -C json asan
 	${MAKE} -C markdown asan
@@ -722,7 +722,7 @@ http:
 	${MAKE} -C kc3s build
 	${MAKE} -C ekc3 build
 	${MAKE} -C event build
-	${MAKE} -C git build
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git build; fi
 	${MAKE} -C image build
 	${MAKE} -C json build
 	${MAKE} -C markdown build
@@ -737,7 +737,7 @@ httpd:
 	${MAKE} -C kc3s build
 	${MAKE} -C ekc3 build
 	${MAKE} -C event build
-	${MAKE} -C git build
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git build; fi
 	${MAKE} -C image build
 	${MAKE} -C json build
 	${MAKE} -C markdown build
@@ -848,7 +848,7 @@ install:
 	${MAKE} -C kpkg install
 	${MAKE} -C ekc3 install
 	${MAKE} -C event install
-	${MAKE} -C git install
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git install; fi
 	${MAKE} -C image install
 	${MAKE} -C json install
 	if [ "x${ARCH}" = "xopenbsd" ]; then ${MAKE} -C kqueue install; fi
@@ -1469,7 +1469,7 @@ lldb_test:
 	${MAKE} -C kpkg debug
 	${MAKE} -C ekc3 debug
 	${MAKE} -C event debug
-	${MAKE} -C git debug
+	if ${HAVE_LIBGIT2}; then ${MAKE} -C git debug; fi
 	${MAKE} -C image debug
 	${MAKE} -C json debug
 	${MAKE} -C markdown debug
