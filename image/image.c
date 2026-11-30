@@ -112,7 +112,7 @@ s_image * image_init_jpeg (s_image *image, const s_str *path, FILE *fp)
 {
   u8 *buffer;
   s_image_jpeg *jpeg;
-  s_image *result = NULL;
+  s_image * volatile result = NULL;
   uw row_size;
   assert(image);
   assert(path);
