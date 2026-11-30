@@ -15,7 +15,7 @@ your local version of KC3 is OK.
 ## 3.3 [Usage](/doc/3_Guides/3.3_Usage)
 
 Follow the [KC3 Usage Guide](/doc/3_Guides/3.3_Usage) to
-find out how to use KC3 in details and effectively.
+find out how to use KC3 in detail and effectively.
 
 ## 3.4 [Structure](/doc/3_Guides/3.4_Structure)
 
@@ -25,4 +25,4 @@ discover the structure of the whole KC3 project and its components.
 ## 3.5 [Tutorial](/doc/3_Guides/3.5_Tutorial)
 
 Follow the [KC3 Tutorial Guide](/doc/3_Guides/3.5_Tutorial) to
-learn about developping software in KC3.
+learn about developing software in KC3.

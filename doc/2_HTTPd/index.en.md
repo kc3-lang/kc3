@@ -42,7 +42,7 @@ starting in the `test/httpd` working directory.
 
 This directory contains an example of configuring and using `kc3_httpd`.
 
-Static files are served from ./static and is mapped to root URL (`/`).
+Static files are served from ./static and are mapped to root URL (`/`).
 
 Documentation in Markdown and HTML format is served from the `/doc/` URL.
 The documentation has a custom route defined in `./config/routes.kc3`,
@@ -52,7 +52,6 @@ a few templates defined in `./app/templates/doc/`.
 The main layout for the application is stated in
 `./app/templates/layout.html.ekc3` and `./app/templates/nav.html.ekc3`.
 Notice the `.html.ekc3` extension, these are HTML files with embedded KC3.
-See the [EKC3](/doc/EKC3) documentation for more information on these files.
 
 ---
 

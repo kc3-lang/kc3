@@ -102,6 +102,10 @@ fi
 test_http_status "200 GET /" GET "/" 200
 test_http_status "404 GET /nonexistent" GET "/nonexistent" 404
 test_http_status "200 HEAD /" HEAD "/" 200
+test_http_status "301 GET /doc" GET "/doc" 301
+test_http_header "Location: /doc/" GET "/doc" "Location" "/doc/"
+test_http_header "Location: /fr/doc/" GET "/fr/doc" "Location" "/fr/doc/"
+test_http_status "200 GET /doc/" GET "/doc/" 200
 test_http_header "Server: header" GET "/" "Server" "kc3_httpd"
 test_http_header "Connection: keep-alive" GET "/" "Connection" "keep-alive"
 test_http_body_contains "GET / contains html" GET "/" "<html"

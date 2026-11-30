@@ -294,9 +294,17 @@ defmodule DocController do
           l
         end
       end || "en"
-      if (Str.starts_with?(url, "/doc/") ||
-          url == "/doc") do
-        route_locale(url, locale, locale) || route_locale(url, locale, "en")
+      if (url == "/doc") do
+        # relative links in the index need the trailing slash
+        %HTTP.Response{code: 301,
+                       message: "Moved Permanently",
+                       headers: [{"Location", "#{request.url}/"}],
+                       body: ""}
+      else
+        if Str.starts_with?(url, "/doc/") do
+          route_locale(url, locale, locale) ||
+            route_locale(url, locale, "en")
+        end
       end
     end
   }
