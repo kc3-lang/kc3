@@ -1037,7 +1037,9 @@ s_marshall_read * marshall_read_f128 (s_marshall_read *mr,
 {
   s_buf *buf = NULL;
   union { f128 f; u64 i[2]; } u;
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
   u64 tmp;
+#endif
   assert(mr);
   assert(dest);
   buf = heap ? mr->heap : mr->buf;

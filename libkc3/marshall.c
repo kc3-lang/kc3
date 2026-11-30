@@ -1040,7 +1040,9 @@ s_marshall * marshall_f128 (s_marshall *m, bool heap, f128 src)
   union { f128 f; u64 i[2]; } u;
   sw r;
   sw r1;
+#if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
   u64 tmp;
+#endif
   if (! m) {
     err_puts("marshall_f128: invalid argument");
     assert(! "marshall_f128: invalid argument");
