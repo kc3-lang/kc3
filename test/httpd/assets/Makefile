@@ -13,10 +13,10 @@
 all: build
 
 app.css:
-	sass css/app.scss ../static/_assets/app.css
+	sass --style=compressed css/app.scss ../static/_assets/app.css
 
 app.js:
-	esbuild js/app.js --bundle --target=es2016 --outdir=../static/_assets --external:/_fonts/* --external:/_images/*
+	esbuild js/app.js --bundle --minify --target=es2016 --outdir=../static/_assets --external:/_fonts/* --external:/_images/*
 
 build: npm app.css app.js
 
