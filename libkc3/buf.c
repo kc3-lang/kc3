@@ -1264,6 +1264,7 @@ sw buf_read_until_list_into_str (s_buf *buf,
   sw r;
   sw result = 0;
   s_buf_save save;
+  uw size;
   s_buf tmp;
   assert(buf);
   assert(end);
@@ -1272,8 +1273,9 @@ sw buf_read_until_list_into_str (s_buf *buf,
     return 0;
   e = *end;
   while (e) {
-    if (e->tag.type != TAG_STR || ! e->tag.data.td_str.size ||
-        (uw) e->tag.data.td_str.size > SW_MAX) {
+    if (e->tag.type != TAG_STR ||
+        ! (size = e->tag.data.td_str.size) ||
+        size > SW_MAX) {
       err_puts("buf_read_until_list_into_str: invalid end List of Str");
       return -1;
     }
