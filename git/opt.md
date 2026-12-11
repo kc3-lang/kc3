@@ -106,6 +106,21 @@ it must not make a valid Git request fail.
 
 ## Phase 2: cache immutable path-log results
 
+Implementation status: complete.
+
+`git/log.c` now caches the dominant nonempty-path query with `skip = 0` and
+`limit = 1`. Single revision expressions, including named branches and tags,
+are resolved to a commit OID before lookup and traversal, so a moving ref
+naturally selects a new immutable key. Other query shapes retain the existing
+uncached traversal. Shallow repositories and traversals that end in an error
+are not cached.
+
+The cache has 1,048,576 hash buckets and space for 1,048,576 results. It uses
+LRU replacement, stores positive and negative results, and owns all key bytes.
+Its fixed demand-zero tables reserve 116 MiB of address space; pages become
+resident as entries and buckets are used. Allocated repository and path keys
+add memory in proportion to the number and length of cached queries.
+
 A query keyed by a full commit OID and path is immutable. Cache the resulting
 commit OID for the common operation:
 
