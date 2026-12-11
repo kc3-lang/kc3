@@ -60,12 +60,14 @@ graph files.
 
 Implementation status: complete.
 
-`git/log.c` now keeps up to 1024 immutable graph generations keyed by the
-repository objects directory. Graph layers are mapped read-only, shared by
-concurrent requests, reference-counted during traversal, invalidated when the
-single graph or split chain identity changes, and evicted only while unused.
-Missing, invalid, or rapidly changing graphs fall back to the existing
-libgit2/tree traversal.
+`git/log.c` now keeps up to 1,048,576 immutable graph generations in a sparse,
+hash-indexed LRU cache keyed by the repository objects directory. Cache entries
+and their exact-length objects-directory strings are allocated only when used;
+the one-million-entry limit does not allocate a million `PATH_MAX` buffers up
+front. Graph layers are mapped read-only, shared by concurrent requests,
+reference-counted during traversal, invalidated when the single graph or split
+chain identity changes, and evicted only while unused. Missing, invalid, or
+rapidly changing graphs fall back to the existing libgit2/tree traversal.
 
 Replace the request-local `malloc` plus `fread` lifecycle in
 `log_graph_file_load` with a shared, immutable commit-graph cache.

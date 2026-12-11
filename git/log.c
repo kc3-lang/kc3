@@ -32,7 +32,8 @@ typedef struct log_commit_graph_file s_log_commit_graph_file;
 typedef struct log_commit_graph_state s_log_commit_graph_state;
 typedef struct log_result_cache_entry s_log_result_cache_entry;
 
-#define LOG_COMMIT_GRAPH_CACHE_MAX 1024
+#define LOG_COMMIT_GRAPH_CACHE_BUCKET_COUNT 1048576
+#define LOG_COMMIT_GRAPH_CACHE_MAX 1048576
 #define LOG_RESULT_CACHE_BUCKET_COUNT 1048576
 #define LOG_RESULT_CACHE_MAX 1048576
 
@@ -68,10 +69,13 @@ struct log_commit_graph_state {
 
 struct log_commit_graph_cache_entry {
   s_log_commit_graph graph;
-  char objects_path[PATH_MAX];
+  char *objects_path;
   s_log_commit_graph_state state;
   uw reference_count;
-  u64 used;
+  u64 hash;
+  s_log_commit_graph_cache_entry *bucket_next;
+  s_log_commit_graph_cache_entry *lru_previous;
+  s_log_commit_graph_cache_entry *lru_next;
 };
 
 struct log_result_cache_entry {
@@ -116,9 +120,11 @@ struct git_log_state {
   int revisions;
 };
 
-static s_log_commit_graph_cache_entry
-  g_log_graph_cache[LOG_COMMIT_GRAPH_CACHE_MAX] = {0};
-static u64 g_log_graph_cache_clock = 0;
+static s_log_commit_graph_cache_entry *
+  g_log_graph_cache_bucket[LOG_COMMIT_GRAPH_CACHE_BUCKET_COUNT] = {0};
+static uw g_log_graph_cache_count = 0;
+static s_log_commit_graph_cache_entry *g_log_graph_cache_lru_first = NULL;
+static s_log_commit_graph_cache_entry *g_log_graph_cache_lru_last = NULL;
 static pthread_mutex_t g_log_graph_cache_mutex =
   PTHREAD_MUTEX_INITIALIZER;
 static s_log_result_cache_entry
@@ -826,53 +832,146 @@ static void log_graph_cache_unlock (void)
   }
 }
 
+static u64 log_graph_cache_hash (const char *objects_path)
+{
+  u64 hash = 1469598103934665603ULL;
+  const u8 *p = (const u8 *) objects_path;
+  while (*p) {
+    hash ^= *p++;
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+static void log_graph_cache_bucket_insert
+                    (s_log_commit_graph_cache_entry *entry)
+{
+  uw bucket = entry->hash % LOG_COMMIT_GRAPH_CACHE_BUCKET_COUNT;
+  entry->bucket_next = g_log_graph_cache_bucket[bucket];
+  g_log_graph_cache_bucket[bucket] = entry;
+}
+
+static void log_graph_cache_bucket_remove
+                    (s_log_commit_graph_cache_entry *entry)
+{
+  uw bucket = entry->hash % LOG_COMMIT_GRAPH_CACHE_BUCKET_COUNT;
+  s_log_commit_graph_cache_entry **link =
+    g_log_graph_cache_bucket + bucket;
+  while (*link && *link != entry)
+    link = &(*link)->bucket_next;
+  if (! *link) {
+    err_puts("log_graph_cache_bucket_remove: entry not found");
+    abort();
+  }
+  *link = entry->bucket_next;
+  entry->bucket_next = NULL;
+}
+
+static void log_graph_cache_lru_remove
+                    (s_log_commit_graph_cache_entry *entry)
+{
+  if (entry->lru_previous)
+    entry->lru_previous->lru_next = entry->lru_next;
+  else
+    g_log_graph_cache_lru_first = entry->lru_next;
+  if (entry->lru_next)
+    entry->lru_next->lru_previous = entry->lru_previous;
+  else
+    g_log_graph_cache_lru_last = entry->lru_previous;
+  entry->lru_previous = NULL;
+  entry->lru_next = NULL;
+}
+
+static void log_graph_cache_lru_append
+                    (s_log_commit_graph_cache_entry *entry)
+{
+  entry->lru_previous = g_log_graph_cache_lru_last;
+  entry->lru_next = NULL;
+  if (g_log_graph_cache_lru_last)
+    g_log_graph_cache_lru_last->lru_next = entry;
+  else
+    g_log_graph_cache_lru_first = entry;
+  g_log_graph_cache_lru_last = entry;
+}
+
+static void log_graph_cache_lru_touch
+                    (s_log_commit_graph_cache_entry *entry)
+{
+  if (entry == g_log_graph_cache_lru_last)
+    return;
+  log_graph_cache_lru_remove(entry);
+  log_graph_cache_lru_append(entry);
+}
+
 static s_log_commit_graph_cache_entry *
 log_graph_cache_find (const char *objects_path,
-                      const s_log_commit_graph_state *state)
+                      const s_log_commit_graph_state *state,
+                      u64 hash)
 {
-  s_log_commit_graph_cache_entry *entry;
-  uw i = 0;
-  while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
-    entry = g_log_graph_cache + i;
-    if (entry->objects_path[0] &&
+  s_log_commit_graph_cache_entry *entry =
+    g_log_graph_cache_bucket[hash % LOG_COMMIT_GRAPH_CACHE_BUCKET_COUNT];
+  while (entry) {
+    if (entry->hash == hash &&
         ! strcmp(entry->objects_path, objects_path) &&
         log_graph_state_equal(&entry->state, state))
       return entry;
-    i++;
+    entry = entry->bucket_next;
   }
   return NULL;
+}
+
+static s_log_commit_graph_cache_entry *
+log_graph_cache_find_stale (const char *objects_path, u64 hash)
+{
+  s_log_commit_graph_cache_entry *entry =
+    g_log_graph_cache_bucket[hash % LOG_COMMIT_GRAPH_CACHE_BUCKET_COUNT];
+  while (entry) {
+    if (entry->hash == hash && ! entry->reference_count &&
+        ! strcmp(entry->objects_path, objects_path))
+      return entry;
+    entry = entry->bucket_next;
+  }
+  return NULL;
+}
+
+static s_log_commit_graph_cache_entry *
+log_graph_cache_find_oldest_unused (void)
+{
+  s_log_commit_graph_cache_entry *entry = g_log_graph_cache_lru_first;
+  while (entry && entry->reference_count)
+    entry = entry->lru_next;
+  return entry;
 }
 
 static s_log_commit_graph_cache_entry *
 log_graph_cache_acquire (git_repository *repo)
 {
   s_log_commit_graph_cache_entry *entry;
-  uw empty = UW_MAX;
   git_buf objects = GIT_BUF_INIT;
+  u64 hash;
   s_log_commit_graph old_graph = {0};
-  uw oldest = UW_MAX;
+  char *old_objects_path = NULL;
   char objects_path[PATH_MAX];
-  uw replacement;
+  char *objects_path_copy = NULL;
   s_log_commit_graph_cache_entry *result = NULL;
   s_log_commit_graph_state state;
   s_log_commit_graph_state state_after;
-  uw stale = UW_MAX;
   s_log_commit_graph tmp = {0};
   uw attempt = 0;
-  uw i;
   if (! repo || git_repository_is_shallow(repo) ||
       git_repository_item_path(&objects, repo,
                                GIT_REPOSITORY_ITEM_OBJECTS) ||
       ! objects.ptr || strlen(objects.ptr) >= sizeof(objects_path))
     goto clean;
   memcpy(objects_path, objects.ptr, strlen(objects.ptr) + 1);
+  hash = log_graph_cache_hash(objects_path);
   while (attempt++ < 3) {
     if (log_graph_state_init(objects_path, &state))
       goto clean;
     log_graph_cache_lock();
-    if ((entry = log_graph_cache_find(objects_path, &state))) {
+    if ((entry = log_graph_cache_find(objects_path, &state, hash))) {
       entry->reference_count++;
-      entry->used = ++g_log_graph_cache_clock;
+      log_graph_cache_lru_touch(entry);
       log_graph_cache_unlock();
       result = entry;
       goto clean;
@@ -889,53 +988,54 @@ log_graph_cache_acquire (git_repository *repo)
       log_graph_clean(&tmp);
       continue;
     }
+    objects_path_copy = malloc(strlen(objects_path) + 1);
+    if (! objects_path_copy)
+      goto clean;
+    memcpy(objects_path_copy, objects_path, strlen(objects_path) + 1);
     log_graph_cache_lock();
-    if ((entry = log_graph_cache_find(objects_path, &state))) {
+    if ((entry = log_graph_cache_find(objects_path, &state, hash))) {
       entry->reference_count++;
-      entry->used = ++g_log_graph_cache_clock;
+      log_graph_cache_lru_touch(entry);
       log_graph_cache_unlock();
       result = entry;
       goto clean;
     }
-    empty = UW_MAX;
-    oldest = UW_MAX;
-    stale = UW_MAX;
-    i = 0;
-    while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
-      entry = g_log_graph_cache + i;
-      if (! entry->objects_path[0] && empty == UW_MAX)
-        empty = i;
-      else if (! entry->reference_count) {
-        if (! strcmp(entry->objects_path, objects_path) &&
-            stale == UW_MAX)
-          stale = i;
-        if (oldest == UW_MAX ||
-            entry->used < g_log_graph_cache[oldest].used)
-          oldest = i;
-      }
-      i++;
+    entry = log_graph_cache_find_stale(objects_path, hash);
+    if (! entry && g_log_graph_cache_count < LOG_COMMIT_GRAPH_CACHE_MAX) {
+      entry = calloc(1, sizeof(*entry));
+      if (entry)
+        g_log_graph_cache_count++;
     }
-    replacement = stale != UW_MAX ? stale :
-      (empty != UW_MAX ? empty : oldest);
-    if (replacement == UW_MAX) {
+    if (! entry)
+      entry = log_graph_cache_find_oldest_unused();
+    if (! entry) {
       log_graph_cache_unlock();
       goto clean;
     }
-    entry = g_log_graph_cache + replacement;
-    old_graph = entry->graph;
-    *entry = (s_log_commit_graph_cache_entry) {0};
+    if (entry->objects_path) {
+      log_graph_cache_bucket_remove(entry);
+      log_graph_cache_lru_remove(entry);
+      old_graph = entry->graph;
+      old_objects_path = entry->objects_path;
+      *entry = (s_log_commit_graph_cache_entry) {0};
+    }
     entry->graph = tmp;
     memset(&tmp, 0, sizeof(tmp));
-    memcpy(entry->objects_path, objects_path, strlen(objects_path) + 1);
+    entry->objects_path = objects_path_copy;
+    objects_path_copy = NULL;
     entry->state = state;
     entry->reference_count = 1;
-    entry->used = ++g_log_graph_cache_clock;
+    entry->hash = hash;
+    log_graph_cache_bucket_insert(entry);
+    log_graph_cache_lru_append(entry);
     log_graph_cache_unlock();
+    free(old_objects_path);
     log_graph_clean(&old_graph);
     result = entry;
     goto clean;
   }
  clean:
+  free(objects_path_copy);
   log_graph_clean(&tmp);
   git_buf_dispose(&objects);
   return result;
@@ -1292,21 +1392,23 @@ static void log_result_cache_clean (void)
 
 void kc3_git_log_cache_clean (void)
 {
-  s_log_commit_graph graph[LOG_COMMIT_GRAPH_CACHE_MAX] = {0};
-  uw i = 0;
+  s_log_commit_graph_cache_entry *entry;
+  s_log_commit_graph_cache_entry *next;
   log_result_cache_clean();
   log_graph_cache_lock();
-  while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
-    graph[i] = g_log_graph_cache[i].graph;
-    g_log_graph_cache[i] = (s_log_commit_graph_cache_entry) {0};
-    i++;
-  }
-  g_log_graph_cache_clock = 0;
+  entry = g_log_graph_cache_lru_first;
+  memset(g_log_graph_cache_bucket, 0,
+         sizeof(g_log_graph_cache_bucket));
+  g_log_graph_cache_count = 0;
+  g_log_graph_cache_lru_first = NULL;
+  g_log_graph_cache_lru_last = NULL;
   log_graph_cache_unlock();
-  i = 0;
-  while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
-    log_graph_clean(graph + i);
-    i++;
+  while (entry) {
+    next = entry->lru_next;
+    log_graph_clean(&entry->graph);
+    free(entry->objects_path);
+    free(entry);
+    entry = next;
   }
 }
 
