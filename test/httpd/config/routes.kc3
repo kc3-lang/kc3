@@ -12,6 +12,8 @@
 
 def HTTPd.routes = []
 
+HTTPd.def_route("/timeout", TimeoutController.route)
+
 HTTPd.def_route("/", DocController.route)
 
 HTTPd.def_route("/sitemap.xml", SitemapController.route)

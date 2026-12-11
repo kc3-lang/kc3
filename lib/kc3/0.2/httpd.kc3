@@ -54,11 +54,17 @@ defmodule HTTPd do
 
   def requests = Counter.new(0)
 
+  def request_timeout = %Time{tv_sec: 10}
+
+  def request_timeout_check_interval = %Time{tv_nsec: 100000000}
+
   def socket = ?
 
   def stop_tag = Tag.new_copy(:stop)
 
   def thread_count = Counter.new(0)
+
+  def thread_self = cfn Ptr "pthread_self" ()
 
   def thread_max = fn () {
     ncpu()
@@ -114,6 +120,27 @@ defmodule HTTPd do
 
   def thread_stacktrace = fn (thread_id, ptr) {
     Facts.replace_tags(HTTPd.thread_db, :thread_stacktrace, thread_id, ptr)
+  }
+
+  def request_timeout_check = fn () {
+    now = Time.now()
+    requests = Facts.collect_with(HTTPd.thread_db,
+      [[:thread_request_started, thread_id = ?, started = ?],
+       [:thread_ptr, thread_id, thread = ?]],
+      fn (fact) { {thread, started} })
+    List.each(requests, fn ({thread, started}) {
+      elapsed = now - started
+      if elapsed >= HTTPd.request_timeout do
+        Thread.stop(thread)
+      end
+    })
+  }
+
+  def request_timeout_thread = fn () {
+    while ! Daemon.stopping?() do
+      HTTPd.request_timeout_check()
+      sleep(HTTPd.request_timeout_check_interval)
+    end
   }
 
   def clean_upload = fn (file) {
@@ -301,10 +328,15 @@ defmodule HTTPd do
 
   def server_thread = fn () {
     thread_id = Counter.increase(HTTPd.thread_count, 1)
+    thread = HTTPd.thread_self()
+    Facts.replace_tags(HTTPd.thread_db, :thread_ptr, thread_id, thread)
     HTTPd.thread_stacktrace(thread_id, Stacktrace.ptr())
     HTTPd.thread_status(thread_id, "start")
     while ! Daemon.stopping?() do
       ignore_errors(do
+        Thread.stop_disarm()
+        Facts.remove_tags(HTTPd.thread_db, :thread_request_started,
+          thread_id, ?)
         HTTPd.thread_status(thread_id, "zpoll")
         r = EventPoll.poll(HTTPd.ep_fd, %Time{tv_sec: 3600})
         match r do
@@ -333,6 +365,9 @@ defmodule HTTPd do
             end
           {sockfd, :read, {:client, client}} ->
             HTTPd.thread_status(thread_id, "http_client")
+            Thread.stop_arm()
+            Facts.replace_tags(HTTPd.thread_db, :thread_request_started,
+              thread_id, Time.now())
             HTTPd.http_client(thread_id, sockfd, client)
           {sockfd, :timer, {:client, client}} ->
             HTTPd.thread_status(thread_id, "timeout")
@@ -403,9 +438,14 @@ defmodule HTTPd do
         EventPoll.add(HTTPd.ep_fd, socket.fd, void, HTTPd.acceptor_tag)
         EventPoll.add(HTTPd.ep_fd, Daemon.stop_fd(), void,
           HTTPd.stop_tag)
+        timeout_thread = Thread.new(HTTPd.request_timeout_thread)
         threads = List.map(List.count(HTTPd.thread_max()),
           HTTPd.server_thread_new)
         List.map(threads, Thread.delete)
+        if timeout_thread do
+          Thread.interrupt(timeout_thread)
+          Thread.delete(timeout_thread)
+        end
         Counter.delete(HTTPd.bots)
         Counter.delete(HTTPd.concurrent_requests)
         Counter.delete(HTTPd.connections)

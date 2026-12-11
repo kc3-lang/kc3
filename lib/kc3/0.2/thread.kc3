@@ -22,4 +22,10 @@ defmodule Thread do
 
   def new = cfn Ptr "kc3_thread_new" (Result, Callable)
 
+  def stop = cfn Bool "kc3_thread_stop" (Ptr)
+
+  def stop_arm = cfn Bool "kc3_thread_stop_arm" ()
+
+  def stop_disarm = cfn Bool "kc3_thread_stop_disarm" ()
+
 end

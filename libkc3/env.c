@@ -2147,11 +2147,24 @@ s_tag * env_if_then_else (s_env *env, s_tag *cond, s_tag *then,
 
 s_tag * env_ignore_errors (s_env *env, s_tag *src, s_tag *dest)
 {
+  jmp_buf stop;
+  bool stop_owner;
   assert(env);
   assert(src);
   assert(dest);
+  stop_owner = ! env->thread_stop;
+  if (stop_owner) {
+    env->thread_stop = &stop;
+    if (setjmp(stop)) {
+      env->thread_stop = NULL;
+      tag_init(dest);
+      return dest;
+    }
+  }
   if (! env_eval_tag(env, src, dest))
     tag_init(dest);
+  if (stop_owner)
+    env->thread_stop = NULL;
   return dest;
 }
 
@@ -3612,18 +3625,24 @@ s_tag * env_unwind_protect (s_env *env, s_tag *protected_,
   env_unwind_protect_push(env, &up);
   if (setjmp(up.buf)) {
     env_unwind_protect_pop(env, &up);
+    env->unwind_protect_cleanup++;
     env_eval_tag(env, cleanup, &discard);
+    env->unwind_protect_cleanup--;
     tag_clean(&discard);
     longjmp(*up.jmp, 1);
   }
   if (! env_eval_tag(env, protected_, &tmp)) {
     env_unwind_protect_pop(env, &up);
+    env->unwind_protect_cleanup++;
     env_eval_tag(env, cleanup, &discard);
+    env->unwind_protect_cleanup--;
     tag_clean(&discard);
     return NULL;
   }
   env_unwind_protect_pop(env, &up);
+  env->unwind_protect_cleanup++;
   env_eval_tag(env, cleanup, &discard);
+  env->unwind_protect_cleanup--;
   tag_clean(&discard);
   *dest_v = tmp;
   return dest_v;

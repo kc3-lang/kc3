@@ -74,6 +74,20 @@ test_http_header() {
     fi
 }
 
+test_http_request_timeout() {
+    START=$(date +%s)
+    curl -s --max-time 3 -o /dev/null "${URL}/timeout" 2>/dev/null
+    CURL_STATUS=$?
+    END=$(date +%s)
+    ELAPSED=$((END - START))
+    if [ "$CURL_STATUS" -ne 0 ] && [ "$ELAPSED" -le 3 ]; then
+        test_ok "request timeout closes connection"
+    else
+        test_ko "request timeout closes connection"
+    fi
+    test_http_status "worker returns to zpoll after timeout" GET "/" 200
+}
+
 test_httpd_sigint_shutdown() {
     kill -INT "$HTTPD_PID"
     if wait "$HTTPD_PID"; then
@@ -101,6 +115,7 @@ fi
 
 test_http_status "200 GET /" GET "/" 200
 test_http_status "404 GET /nonexistent" GET "/nonexistent" 404
+test_http_request_timeout
 test_http_status "200 HEAD /" HEAD "/" 200
 test_http_status "301 GET /doc" GET "/doc" 301
 test_http_header "Location: /doc/" GET "/doc" "Location" "/doc/"

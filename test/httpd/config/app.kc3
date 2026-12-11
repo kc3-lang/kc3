@@ -16,3 +16,7 @@ defmodule Config do
                            "fr"]
 
 end
+
+def HTTPd.request_timeout = %Time{tv_sec: 1}
+
+def HTTPd.thread_max = fn () { 1 }

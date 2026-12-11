@@ -1216,8 +1216,11 @@ struct env {
   bool              silence_errors;
   s_stacktrace     *stacktrace;
   sw                stacktrace_depth;
+  jmp_buf          *thread_stop;
+  bool              thread_stop_enabled;
   s_frame           toplevel_frame;
   bool              trace;
+  uw                unwind_protect_cleanup;
   uw                unquote_level;
   s_unwind_protect *unwind_protect;
 };

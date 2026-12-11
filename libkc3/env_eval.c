@@ -32,6 +32,7 @@
 #include "frame.h"
 #include "ident.h"
 #include "io.h"
+#include "kc3_main.h"
 #include "list.h"
 #include "map.h"
 #include "mutex.h"
@@ -213,6 +214,13 @@ bool env_eval_call (s_env *env, s_call *call, s_tag *dest)
   env->stacktrace_depth++;
   result = env_eval_call_callable(env, &c, dest);
   env->stacktrace_depth--;
+  if (env->thread_stop_enabled &&
+      ! env->unwind_protect_cleanup &&
+      kc3_thread_stop_requested()) {
+    if (env->thread_stop)
+      env_longjmp(env, env->thread_stop);
+    result = false;
+  }
   env_unwind_protect_pop(env, &up);
  clean:
   c.arguments = NULL;

@@ -216,6 +216,10 @@ s_tag *              kc3_thread_delete (u_ptr_w *thread, s_tag *dest);
 bool                 kc3_thread_interrupt (u_ptr_w *thread);
 bool                 kc3_thread_interrupt_all (void);
 u_ptr_w *            kc3_thread_new (u_ptr_w *dest, p_callable *start);
+bool                 kc3_thread_stop (u_ptr_w *thread);
+bool                 kc3_thread_stop_arm (void);
+bool                 kc3_thread_stop_disarm (void);
+bool                 kc3_thread_stop_requested (void);
 void *               kc3_thread_start (void *arg);
 void                 kc3_unveil (const s_str *path,
                                  const s_str *permissions);

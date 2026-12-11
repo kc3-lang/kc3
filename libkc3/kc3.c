@@ -1933,6 +1933,7 @@ typedef struct s_kc3_thread_registry s_kc3_thread_registry;
 
 struct s_kc3_thread_registry {
   pthread_t thread;
+  unsigned int stop_state;
   s_kc3_thread_registry *next;
 };
 
@@ -1941,6 +1942,13 @@ static pthread_mutex_t g_kc3_thread_registry_mutex =
   PTHREAD_MUTEX_INITIALIZER;
 static s_kc3_thread_registry *g_kc3_thread_registry;
 static bool g_kc3_thread_interrupt_ready;
+static thread_local s_kc3_thread_registry *g_kc3_thread_registry_item;
+
+enum {
+  KC3_THREAD_STOP_DISARMED = 0,
+  KC3_THREAD_STOP_ARMED,
+  KC3_THREAD_STOP_REQUESTED
+};
 
 static void kc3_thread_interrupt_handler (int signal)
 {
@@ -1959,10 +1967,31 @@ static void kc3_thread_registry_add (s_kc3_thread_registry *item,
                                      pthread_t thread)
 {
   item->thread = thread;
+  item->stop_state = KC3_THREAD_STOP_DISARMED;
   pthread_mutex_lock(&g_kc3_thread_registry_mutex);
   item->next = g_kc3_thread_registry;
   g_kc3_thread_registry = item;
   pthread_mutex_unlock(&g_kc3_thread_registry_mutex);
+}
+
+static s_kc3_thread_registry * kc3_thread_registry_item (void)
+{
+  s_kc3_thread_registry *item;
+  pthread_t thread;
+  if (g_kc3_thread_registry_item)
+    return g_kc3_thread_registry_item;
+  thread = pthread_self();
+  pthread_mutex_lock(&g_kc3_thread_registry_mutex);
+  item = g_kc3_thread_registry;
+  while (item) {
+    if (pthread_equal(item->thread, thread)) {
+      g_kc3_thread_registry_item = item;
+      break;
+    }
+    item = item->next;
+  }
+  pthread_mutex_unlock(&g_kc3_thread_registry_mutex);
+  return item;
 }
 
 static void kc3_thread_registry_remove (pthread_t thread)
@@ -2053,6 +2082,92 @@ bool kc3_thread_interrupt_all (void)
   }
   pthread_mutex_unlock(&g_kc3_thread_registry_mutex);
   return result;
+#endif
+}
+
+bool kc3_thread_stop (u_ptr_w *thread)
+{
+#if defined(WIN32) || defined(WIN64)
+  (void) thread;
+  return false;
+#else
+  unsigned int armed = KC3_THREAD_STOP_ARMED;
+  s_kc3_thread_registry *item;
+  pthread_t t;
+  bool stop = false;
+  if (! thread)
+    return false;
+  pthread_once(&g_kc3_thread_interrupt_once,
+               kc3_thread_interrupt_init);
+  if (! g_kc3_thread_interrupt_ready)
+    return false;
+  t = (pthread_t) thread->p_pvoid;
+  pthread_mutex_lock(&g_kc3_thread_registry_mutex);
+  item = g_kc3_thread_registry;
+  while (item) {
+    if (pthread_equal(item->thread, t)) {
+      stop = __atomic_compare_exchange_n(&item->stop_state, &armed,
+        KC3_THREAD_STOP_REQUESTED, false, __ATOMIC_ACQ_REL,
+        __ATOMIC_ACQUIRE);
+      break;
+    }
+    item = item->next;
+  }
+  if (stop && pthread_kill(t, SIGUSR2)) {
+    __atomic_store_n(&item->stop_state, KC3_THREAD_STOP_ARMED,
+                     __ATOMIC_RELEASE);
+    stop = false;
+  }
+  pthread_mutex_unlock(&g_kc3_thread_registry_mutex);
+  return stop;
+#endif
+}
+
+bool kc3_thread_stop_arm (void)
+{
+#if defined(WIN32) || defined(WIN64)
+  return false;
+#else
+  s_env *env;
+  s_kc3_thread_registry *item;
+  if (! (item = kc3_thread_registry_item()))
+    return false;
+  env = env_global();
+  env->thread_stop_enabled = true;
+  __atomic_store_n(&item->stop_state, KC3_THREAD_STOP_ARMED,
+                   __ATOMIC_RELEASE);
+  return true;
+#endif
+}
+
+bool kc3_thread_stop_disarm (void)
+{
+#if defined(WIN32) || defined(WIN64)
+  return false;
+#else
+  s_env *env;
+  s_kc3_thread_registry *item;
+  env = env_global();
+  env->thread_stop_enabled = false;
+  if (! (item = kc3_thread_registry_item()))
+    return false;
+  __atomic_store_n(&item->stop_state, KC3_THREAD_STOP_DISARMED,
+                   __ATOMIC_RELEASE);
+  return true;
+#endif
+}
+
+bool kc3_thread_stop_requested (void)
+{
+#if defined(WIN32) || defined(WIN64)
+  return false;
+#else
+  unsigned int requested = KC3_THREAD_STOP_REQUESTED;
+  s_kc3_thread_registry *item;
+  if (! (item = kc3_thread_registry_item()))
+    return false;
+  return __atomic_compare_exchange_n(&item->stop_state, &requested,
+    KC3_THREAD_STOP_ARMED, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 #endif
 }
 
