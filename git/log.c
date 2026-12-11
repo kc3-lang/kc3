@@ -11,17 +11,26 @@
  * THIS SOFTWARE.
  */
 #include "../libkc3/kc3.h"
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <git2.h>
 #include "log.h"
 
 typedef struct git_log_options s_git_log_options;
 typedef struct git_log_state   s_git_log_state;
 typedef struct log_commit_graph s_log_commit_graph;
+typedef struct log_commit_graph_cache_entry
+  s_log_commit_graph_cache_entry;
 typedef struct log_commit_graph_entry s_log_commit_graph_entry;
 typedef struct log_commit_graph_file s_log_commit_graph_file;
+typedef struct log_commit_graph_state s_log_commit_graph_state;
+
+#define LOG_COMMIT_GRAPH_CACHE_MAX 1024
 
 struct log_commit_graph_file {
   u8 *data;
@@ -43,6 +52,22 @@ struct log_commit_graph {
   s_log_commit_graph_file *file;
   uw file_count;
   uw commit_count;
+};
+
+struct log_commit_graph_state {
+  dev_t device;
+  ino_t inode;
+  off_t size;
+  time_t mtime;
+  bool split;
+};
+
+struct log_commit_graph_cache_entry {
+  s_log_commit_graph graph;
+  char objects_path[PATH_MAX];
+  s_log_commit_graph_state state;
+  uw reference_count;
+  u64 used;
 };
 
 struct log_commit_graph_entry {
@@ -71,9 +96,21 @@ struct git_log_state {
   int revisions;
 };
 
+static s_log_commit_graph_cache_entry
+  g_log_graph_cache[LOG_COMMIT_GRAPH_CACHE_MAX] = {0};
+static u64 g_log_graph_cache_clock = 0;
+static pthread_mutex_t g_log_graph_cache_mutex =
+  PTHREAD_MUTEX_INITIALIZER;
+
 static int      log_add_revision(s_git_log_state *s,
                                  const char *revstr);
 static void     log_graph_clean (s_log_commit_graph *graph);
+static s_log_commit_graph_cache_entry *
+                log_graph_cache_acquire (git_repository *repo);
+static void     log_graph_cache_lock (void);
+static void     log_graph_cache_release
+                     (s_log_commit_graph_cache_entry *entry);
+static void     log_graph_cache_unlock (void);
 static int      log_graph_entry_find (const s_log_commit_graph *graph,
                                       const git_oid *oid,
                                       s_log_commit_graph_entry *entry);
@@ -91,8 +128,14 @@ static uw       log_graph_entry_parent_count
 static void     log_graph_entry_tree_oid
                      (const s_log_commit_graph_entry *entry,
                       git_oid *tree_oid);
-static int      log_graph_init (s_log_commit_graph *graph,
-                                git_repository *repo);
+static int      log_graph_load (s_log_commit_graph *graph,
+                                const char *objects_path,
+                                bool split);
+static bool     log_graph_state_equal
+                     (const s_log_commit_graph_state *a,
+                      const s_log_commit_graph_state *b);
+static int      log_graph_state_init (const char *objects_path,
+                                      s_log_commit_graph_state *state);
 static int      log_match_with_parent (git_commit *commit,
                                        int i,
                                        const char *path,
@@ -133,7 +176,8 @@ p_list * kc3_git_log (git_repository **repo,
 {
   git_commit *commit = NULL;
   git_object *commit_object = NULL;
-  s_log_commit_graph graph = {0};
+  const s_log_commit_graph *graph = NULL;
+  s_log_commit_graph_cache_entry *graph_cache_entry = NULL;
   s_log_commit_graph_entry graph_entry = {0};
   bool graph_entry_valid;
   bool graph_valid = false;
@@ -248,13 +292,16 @@ p_list * kc3_git_log (git_repository **repo,
     err_puts("kc3_git_log: git_repository_odb");
     return NULL;
   }
-  if (path->size && ! log_graph_init(&graph, s.repo))
+  if (path->size &&
+      (graph_cache_entry = log_graph_cache_acquire(s.repo))) {
+    graph = &graph_cache_entry->graph;
     graph_valid = true;
+  }
   if (log_add_revision(&s, branch_name->ptr.p_pchar)) {
     err_write_1("kc3_git_log: branch not found: ");
     err_inspect_str(branch_name);
     err_write_1("\n");
-    log_graph_clean(&graph);
+    log_graph_cache_release(graph_cache_entry);
     git_odb_free(odb);
     git_revwalk_free(s.walker);
     return NULL;
@@ -279,7 +326,7 @@ p_list * kc3_git_log (git_repository **repo,
       tree_object_next_valid = false;
     }
     graph_entry_valid = path->size && graph_valid &&
-      ! log_graph_entry_find(&graph, &oid, &graph_entry);
+      ! log_graph_entry_find(graph, &oid, &graph_entry);
     if (graph_entry_valid) {
       uw parent_count = log_graph_entry_parent_count(&graph_entry);
       if (parent_count == UW_MAX)
@@ -326,7 +373,7 @@ p_list * kc3_git_log (git_repository **repo,
       else {
         for (i = 0; i < parents; ++i) {
           if (graph_entry_valid) {
-            if (log_graph_entry_parent(&graph, &graph_entry, i,
+            if (log_graph_entry_parent(graph, &graph_entry, i,
                                        &parent_oid, &parent_tree_oid)) {
               err_puts("kc3_git_log: log_graph_entry_parent");
               goto ko;
@@ -391,7 +438,7 @@ p_list * kc3_git_log (git_repository **repo,
       break;
   }
   git_odb_object_free(tree_object_next);
-  log_graph_clean(&graph);
+  log_graph_cache_release(graph_cache_entry);
   git_odb_free(odb);
   git_revwalk_free(s.walker);
   *dest = tmp;
@@ -400,7 +447,7 @@ p_list * kc3_git_log (git_repository **repo,
   git_commit_free(commit);
   git_odb_object_free(tree_object);
   git_odb_object_free(tree_object_next);
-  log_graph_clean(&graph);
+  log_graph_cache_release(graph_cache_entry);
   git_odb_free(odb);
   git_revwalk_free(s.walker);
   list_delete_all(tmp);
@@ -425,7 +472,8 @@ static void log_graph_clean (s_log_commit_graph *graph)
     return;
   i = 0;
   while (i < graph->file_count) {
-    free(graph->file[i].data);
+    if (graph->file[i].data && graph->file[i].size)
+      munmap(graph->file[i].data, graph->file[i].size);
     i++;
   }
   free(graph->file);
@@ -439,24 +487,26 @@ static int log_graph_file_load (s_log_commit_graph_file *file,
   const u8 *chunk;
   u8 chunk_count;
   const u8 *chunk_table;
+  int fd = -1;
   u32 id;
-  FILE *input = NULL;
   uw i;
   u64 offset;
   u64 offset_next;
-  long size;
+  struct stat st;
   s_log_commit_graph_file tmp = {0};
-  if (! (input = fopen(path, "rb")) ||
-      fseek(input, 0, SEEK_END) ||
-      (size = ftell(input)) < 0 ||
-      fseek(input, 0, SEEK_SET) ||
-      (uw) size < 8 + 12 + GIT_OID_RAWSZ ||
-      ! (tmp.data = malloc((uw) size)) ||
-      fread(tmp.data, 1, (uw) size, input) != (uw) size)
+  if ((fd = open(path, O_RDONLY)) < 0 || fstat(fd, &st) ||
+      st.st_size < 0 ||
+      (u64) st.st_size < 8 + 12 + GIT_OID_RAWSZ ||
+      (u64) st.st_size > (u64) UW_MAX)
     goto ko;
-  fclose(input);
-  input = NULL;
-  tmp.size = (uw) size;
+  tmp.size = (uw) st.st_size;
+  tmp.data = mmap(NULL, tmp.size, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (tmp.data == MAP_FAILED) {
+    tmp.data = NULL;
+    goto ko;
+  }
+  close(fd);
+  fd = -1;
   tmp.base_position = base_position;
   if (memcmp(tmp.data, "CGPH", 4) || tmp.data[4] != 1 ||
       tmp.data[5] != 1)
@@ -527,30 +577,32 @@ static int log_graph_file_load (s_log_commit_graph_file *file,
   *file = tmp;
   return 0;
  ko:
-  if (input)
-    fclose(input);
-  free(tmp.data);
+  if (fd >= 0)
+    close(fd);
+  if (tmp.data)
+    munmap(tmp.data, tmp.size);
   return -1;
 }
 
-static int log_graph_init (s_log_commit_graph *graph,
-                           git_repository *repo)
+static int log_graph_load (s_log_commit_graph *graph,
+                           const char *objects_path,
+                           bool split)
 {
   FILE *chain = NULL;
   char hash[GIT_OID_HEXSZ + 3];
   uw hash_size;
-  git_buf objects = GIT_BUF_INIT;
   char path[PATH_MAX + 1];
   s_log_commit_graph_file *file;
   int result = -1;
-  if (git_repository_is_shallow(repo) ||
-      git_repository_item_path(&objects, repo,
-                               GIT_REPOSITORY_ITEM_OBJECTS) ||
-      snprintf(path, sizeof(path), "%s/info/commit-graphs/commit-graph-chain",
-               objects.ptr) >= (int) sizeof(path))
+  s_log_commit_graph tmp = {0};
+  if (! graph || ! objects_path)
     goto clean;
-  chain = fopen(path, "rb");
-  if (chain) {
+  if (split) {
+    if (snprintf(path, sizeof(path),
+                 "%s/info/commit-graphs/commit-graph-chain",
+                 objects_path) >= (int) sizeof(path) ||
+        ! (chain = fopen(path, "rb")))
+      goto clean;
     while (fgets(hash, sizeof(hash), chain)) {
       hash_size = strlen(hash);
       while (hash_size &&
@@ -559,41 +611,241 @@ static int log_graph_init (s_log_commit_graph *graph,
       if (hash_size != GIT_OID_HEXSZ ||
           snprintf(path, sizeof(path),
                    "%s/info/commit-graphs/graph-%s.graph",
-                   objects.ptr, hash) >= (int) sizeof(path))
+                   objects_path, hash) >= (int) sizeof(path))
         goto clean;
-      file = realloc(graph->file,
-                     (graph->file_count + 1) * sizeof(*file));
+      file = realloc(tmp.file,
+                     (tmp.file_count + 1) * sizeof(*file));
       if (! file)
         goto clean;
-      graph->file = file;
-      memset(graph->file + graph->file_count, 0, sizeof(*file));
-      if (log_graph_file_load(graph->file + graph->file_count, path,
-                              graph->commit_count))
+      tmp.file = file;
+      memset(tmp.file + tmp.file_count, 0, sizeof(*file));
+      if (log_graph_file_load(tmp.file + tmp.file_count, path,
+                              tmp.commit_count))
         goto clean;
-      graph->commit_count += graph->file[graph->file_count].commit_count;
-      graph->file_count++;
+      tmp.commit_count += tmp.file[tmp.file_count].commit_count;
+      tmp.file_count++;
     }
-    if (ferror(chain) || ! graph->file_count)
+    if (ferror(chain) || ! tmp.file_count)
       goto clean;
   }
   else {
     if (snprintf(path, sizeof(path), "%s/info/commit-graph",
-                 objects.ptr) >= (int) sizeof(path))
+                 objects_path) >= (int) sizeof(path))
       goto clean;
-    if (! (graph->file = calloc(1, sizeof(*graph->file))) ||
-        log_graph_file_load(graph->file, path, 0))
+    if (! (tmp.file = calloc(1, sizeof(*tmp.file))) ||
+        log_graph_file_load(tmp.file, path, 0))
       goto clean;
-    graph->file_count = 1;
-    graph->commit_count = graph->file->commit_count;
+    tmp.file_count = 1;
+    tmp.commit_count = tmp.file->commit_count;
   }
+  *graph = tmp;
+  memset(&tmp, 0, sizeof(tmp));
   result = 0;
  clean:
   if (chain)
     fclose(chain);
-  git_buf_dispose(&objects);
-  if (result)
-    log_graph_clean(graph);
+  log_graph_clean(&tmp);
   return result;
+}
+
+static bool log_graph_state_equal
+                     (const s_log_commit_graph_state *a,
+                      const s_log_commit_graph_state *b)
+{
+  return a->device == b->device && a->inode == b->inode &&
+    a->size == b->size && a->mtime == b->mtime &&
+    a->split == b->split;
+}
+
+static int log_graph_state_init (const char *objects_path,
+                                 s_log_commit_graph_state *state)
+{
+  char path[PATH_MAX + 1];
+  struct stat st;
+  bool split = true;
+  if (! objects_path || ! state)
+    return -1;
+  if (snprintf(path, sizeof(path),
+               "%s/info/commit-graphs/commit-graph-chain",
+               objects_path) >= (int) sizeof(path) || stat(path, &st)) {
+    split = false;
+    if (snprintf(path, sizeof(path), "%s/info/commit-graph",
+                 objects_path) >= (int) sizeof(path) || stat(path, &st))
+      return -1;
+  }
+  *state = (s_log_commit_graph_state) {
+    .device = st.st_dev,
+    .inode = st.st_ino,
+    .size = st.st_size,
+    .mtime = st.st_mtime,
+    .split = split
+  };
+  return 0;
+}
+
+static void log_graph_cache_lock (void)
+{
+  if (pthread_mutex_lock(&g_log_graph_cache_mutex)) {
+    err_puts("log_graph_cache_lock: pthread_mutex_lock");
+    abort();
+  }
+}
+
+static void log_graph_cache_unlock (void)
+{
+  if (pthread_mutex_unlock(&g_log_graph_cache_mutex)) {
+    err_puts("log_graph_cache_unlock: pthread_mutex_unlock");
+    abort();
+  }
+}
+
+static s_log_commit_graph_cache_entry *
+log_graph_cache_find (const char *objects_path,
+                      const s_log_commit_graph_state *state)
+{
+  s_log_commit_graph_cache_entry *entry;
+  uw i = 0;
+  while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
+    entry = g_log_graph_cache + i;
+    if (entry->objects_path[0] &&
+        ! strcmp(entry->objects_path, objects_path) &&
+        log_graph_state_equal(&entry->state, state))
+      return entry;
+    i++;
+  }
+  return NULL;
+}
+
+static s_log_commit_graph_cache_entry *
+log_graph_cache_acquire (git_repository *repo)
+{
+  s_log_commit_graph_cache_entry *entry;
+  uw empty = UW_MAX;
+  git_buf objects = GIT_BUF_INIT;
+  s_log_commit_graph old_graph = {0};
+  uw oldest = UW_MAX;
+  char objects_path[PATH_MAX];
+  uw replacement;
+  s_log_commit_graph_cache_entry *result = NULL;
+  s_log_commit_graph_state state;
+  s_log_commit_graph_state state_after;
+  uw stale = UW_MAX;
+  s_log_commit_graph tmp = {0};
+  uw attempt = 0;
+  uw i;
+  if (! repo || git_repository_is_shallow(repo) ||
+      git_repository_item_path(&objects, repo,
+                               GIT_REPOSITORY_ITEM_OBJECTS) ||
+      ! objects.ptr || strlen(objects.ptr) >= sizeof(objects_path))
+    goto clean;
+  memcpy(objects_path, objects.ptr, strlen(objects.ptr) + 1);
+  while (attempt++ < 3) {
+    if (log_graph_state_init(objects_path, &state))
+      goto clean;
+    log_graph_cache_lock();
+    if ((entry = log_graph_cache_find(objects_path, &state))) {
+      entry->reference_count++;
+      entry->used = ++g_log_graph_cache_clock;
+      log_graph_cache_unlock();
+      result = entry;
+      goto clean;
+    }
+    log_graph_cache_unlock();
+    if (log_graph_load(&tmp, objects_path, state.split)) {
+      if (! log_graph_state_init(objects_path, &state_after) &&
+          ! log_graph_state_equal(&state, &state_after))
+        continue;
+      goto clean;
+    }
+    if (log_graph_state_init(objects_path, &state_after) ||
+        ! log_graph_state_equal(&state, &state_after)) {
+      log_graph_clean(&tmp);
+      continue;
+    }
+    log_graph_cache_lock();
+    if ((entry = log_graph_cache_find(objects_path, &state))) {
+      entry->reference_count++;
+      entry->used = ++g_log_graph_cache_clock;
+      log_graph_cache_unlock();
+      result = entry;
+      goto clean;
+    }
+    empty = UW_MAX;
+    oldest = UW_MAX;
+    stale = UW_MAX;
+    i = 0;
+    while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
+      entry = g_log_graph_cache + i;
+      if (! entry->objects_path[0] && empty == UW_MAX)
+        empty = i;
+      else if (! entry->reference_count) {
+        if (! strcmp(entry->objects_path, objects_path) &&
+            stale == UW_MAX)
+          stale = i;
+        if (oldest == UW_MAX ||
+            entry->used < g_log_graph_cache[oldest].used)
+          oldest = i;
+      }
+      i++;
+    }
+    replacement = stale != UW_MAX ? stale :
+      (empty != UW_MAX ? empty : oldest);
+    if (replacement == UW_MAX) {
+      log_graph_cache_unlock();
+      goto clean;
+    }
+    entry = g_log_graph_cache + replacement;
+    old_graph = entry->graph;
+    *entry = (s_log_commit_graph_cache_entry) {0};
+    entry->graph = tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    memcpy(entry->objects_path, objects_path, strlen(objects_path) + 1);
+    entry->state = state;
+    entry->reference_count = 1;
+    entry->used = ++g_log_graph_cache_clock;
+    log_graph_cache_unlock();
+    log_graph_clean(&old_graph);
+    result = entry;
+    goto clean;
+  }
+ clean:
+  log_graph_clean(&tmp);
+  git_buf_dispose(&objects);
+  return result;
+}
+
+static void log_graph_cache_release
+                     (s_log_commit_graph_cache_entry *entry)
+{
+  if (! entry)
+    return;
+  log_graph_cache_lock();
+  if (! entry->reference_count) {
+    log_graph_cache_unlock();
+    err_puts("log_graph_cache_release: invalid reference count");
+    abort();
+  }
+  entry->reference_count--;
+  log_graph_cache_unlock();
+}
+
+void kc3_git_log_cache_clean (void)
+{
+  s_log_commit_graph graph[LOG_COMMIT_GRAPH_CACHE_MAX] = {0};
+  uw i = 0;
+  log_graph_cache_lock();
+  while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
+    graph[i] = g_log_graph_cache[i].graph;
+    g_log_graph_cache[i] = (s_log_commit_graph_cache_entry) {0};
+    i++;
+  }
+  g_log_graph_cache_clock = 0;
+  log_graph_cache_unlock();
+  i = 0;
+  while (i < LOG_COMMIT_GRAPH_CACHE_MAX) {
+    log_graph_clean(graph + i);
+    i++;
+  }
 }
 
 static int log_graph_entry_at (const s_log_commit_graph *graph,

@@ -16,6 +16,7 @@
 #include "../libkc3/types.h"
 #include <git2.h>
 
+void     kc3_git_log_cache_clean (void);
 p_list * kc3_git_log (git_repository **repo,
                       const s_str *branch_name, const s_str *path,
                       const s_tag *skip, const s_tag *limit,

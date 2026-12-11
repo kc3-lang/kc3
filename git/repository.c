@@ -17,6 +17,7 @@
 #include <git2/sys/errors.h>
 #include <git2/sys/repository.h>
 #include "git.h"
+#include "log.h"
 #include "repository.h"
 
 #define REPOSITORY_ODB_CACHE_MAX 1024
@@ -272,6 +273,7 @@ s32 kc3_git_init (void)
 
 s32 kc3_git_shutdown (void)
 {
+  kc3_git_log_cache_clean();
   repository_odb_cache_clean();
   return git_libgit2_shutdown();
 }
