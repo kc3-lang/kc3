@@ -58,6 +58,28 @@ The Facts documentation uses several outdated signatures:
 
 Both Cow pages recommend calling `Cow.freeze`, but the KC3 `Cow` module does
 not expose that function. Calling it produces an unresolved identifier error:
+# 1.9 Cow
+
+`Cow` is a copy on write data structure based on `List`.
+You can call `Cow.freeze` to get a read-only value. Call it as many
+times as you want and each time a new writable `Tag` will be added to
+the `Cow`.
+
+## 1.9.1 Examples
+
+```elixir
+ikc3> c = cow %{a: 1, b: 2}
+cow %{a: 1,
+      b: 2}
+```
+
+---
+
+Top : [KC3 documentation](../)
+
+Previous : [1.08 Complex](1.08_Complex)
+
+Next : [1.10 F32](1.10_F32)
 
 - [English documentation](doc/1_KC3/1.09_Cow.en.md#L3)
 - [French documentation](doc/1_KC3/1.09_Cow.fr.md#L3)
