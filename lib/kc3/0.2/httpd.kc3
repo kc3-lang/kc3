@@ -32,7 +32,7 @@ require URL
 
 defmodule HTTPd do
 
-  def version = "0.2.0-git"
+  def version = "0.2.0"
 
   def acceptor_tag = Tag.new_copy(:acceptor)
 

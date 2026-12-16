@@ -37,6 +37,7 @@ KC3_DIRS="
  qrencode
  smtp
  test
+ to_c
  ucd2c
  window
 "
@@ -85,7 +86,7 @@ KC3_SH_SOURCES="$(find window -name "[a-z]*.sh" | grep -v -e '.app' -e 'sources.
 sources KC3_SH_SOURCES "$KC3_SH_SOURCES"
 
 KC3_TEST_SOURCES="$(ls test/*.expected test/*.facts test/*.kc3 \
-                       test/*.rb)
+                       test/*.rb test/facts_transaction/*/*.kc3)
 test/test_runner
 test/test.subr
 test/tls_client_failure_test

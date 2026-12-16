@@ -88,6 +88,12 @@ KC3_CONFIGURES = \
 	"test/configure" \
 	"test/sources.sh" \
 	"test/update_sources" \
+	"to_c/configure" \
+	"to_c/kc3_to_c/configure" \
+	"to_c/kc3_to_c/sources.sh" \
+	"to_c/kc3_to_c/update_sources" \
+	"to_c/sources.sh" \
+	"to_c/update_sources" \
 	"ucd2c/configure" \
 	"window/cairo/configure" \
 	"window/cairo/demo/configure" \
@@ -221,6 +227,11 @@ KC3_MAKEFILES = \
 	"test/httpd/assets/Makefile" \
 	"test/sources.mk" \
 	"test/wget/Makefile" \
+	"to_c/Makefile" \
+	"to_c/kc3_to_c/Makefile" \
+	"to_c/kc3_to_c/sources.mk" \
+	"to_c/kc3_to_c/test/Makefile" \
+	"to_c/sources.mk" \
 	"ucd2c/Makefile" \
 	"window/Makefile" \
 	"window/cairo/Makefile" \
@@ -1230,6 +1241,15 @@ KC3_C_SOURCES = \
 	"test/to_c_test.c" \
 	"test/tuple_test.c" \
 	"test/types_test.c" \
+	"to_c/kc3_to_c/http.c" \
+	"to_c/kc3_to_c/http.h" \
+	"to_c/kc3_to_c/kc3_to_c.c" \
+	"to_c/kc3_to_c/test/http.c" \
+	"to_c/kc3_to_c/test/http.h" \
+	"to_c/kc3_to_c/test/http_debug.c" \
+	"to_c/kc3_to_c/test/http_debug.h" \
+	"to_c/to_c.c" \
+	"to_c/to_c.h" \
 	"ucd2c/ucd.c" \
 	"ucd2c/ucd.h" \
 	"ucd2c/ucd2c.c" \
@@ -1871,6 +1891,8 @@ KC3_TEST_SOURCES = \
 	"test/facts_test_open_file.3.in.facts" \
 	"test/facts_test_save.expected.facts" \
 	"test/facts_test_save_binary.expected.facts" \
+	"test/facts_transaction/fail/f12rollback.kc3" \
+	"test/facts_transaction/success/f12rollback.kc3" \
 	"test/marshall_test_to_file.1.dump.expected" \
 	"test/replace_lines.rb" \
 	"test/struct_test.kc3" \
@@ -2227,6 +2249,7 @@ KC3_TEST_HTTPD_SOURCES = \
 	"test/httpd/app/controllers/page_controller.kc3" \
 	"test/httpd/app/controllers/sitemap_controller.kc3" \
 	"test/httpd/app/controllers/system_controller.kc3" \
+	"test/httpd/app/controllers/timeout_controller.kc3" \
 	"test/httpd/app/templates/doc/menu.html.ekc3" \
 	"test/httpd/app/templates/doc/show.html.ekc3" \
 	"test/httpd/app/templates/footer.html.ekc3" \
@@ -2545,6 +2568,7 @@ KC3_OTHER_SOURCES = \
 	"config.subr" \
 	"config_common" \
 	"configure" \
+	"doc.md" \
 	"env" \
 	"fact.md" \
 	"kc3.index" \

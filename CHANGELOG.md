@@ -1,6 +1,49 @@
 # KC3
 
-## v0.2.0-git
+## v0.2.0
+
+  - libkc3
+   - Struct update `%Module{old | field1: value, field2: value}`
+   - Added `List.map_join()` for intermediate template rendering
+   - Added `List.map_filter()` for macro-style mapping and filtering
+     without adding a function frame per iteration
+   - removed alloc calls from `Callable` call eval execution path
+   - fixed EOF conditions in the parser
+   - marshall facts db as full data structures and not as triples
+   - created and used primehash hash function for every hash in libkc3
+   - optimized primehash implementations using static xor tables
+   - added AVX2 implementation for primehash_u64
+   - added SSE implementation for primehash_u32
+
+ - kc3c
+   - kc3c compiles (caches) loading of kc3 files to kc3c files
+   - fixed lib files so that Makfile now builds the whole of lib/kc3/0.2
+
+ - IKC3/KC3S
+   - report errors with more context
+
+ - EKC3
+   - compile and load .ekc3 files from/to .ekc3c
+
+ - Git
+   - Use bloom filters when available (look for git commit graph if it exists)
+   - Optimize kc3_git_log long requests (from more than a minute for some paths
+     to a few milliseconds)
+   - Support ODB cache for git.kmx.io (1024 repos in memory)
+
+ - HTTPd
+   - fixed bugs in the HTTP request parser
+   - fix mmap of static files
+   - range requests support
+
+ - primehash32 and primehash64
+   - added new byte rotation and incrementation hashing called PrimeHash.
+     This is not a cryptographic hash, but only a hash table bucket
+     selector. It competes with hashes commonly found in Node.JS and
+     Google Chrome. Once disassembled in godbolt this implementation is
+     even shorter. See our blog post about how we achieved perfect
+     hashing with PrimeHash in git.kmx.io.
+     https://www.kmx.io/blog/introducing-primehash-kc3-symbols-hash-table-perfect-hashing
 
 ## v0.1.17
 

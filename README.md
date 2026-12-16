@@ -1,6 +1,6 @@
-# KC3 v0.2.0-git
+# KC3 v0.2.0
 
-[![Version](https://img.shields.io/badge/version-0.2.0--git-white)](kc3.version)
+[![Version](https://img.shields.io/badge/version-0.2.0-white)](kc3.version)
 [![Language](https://img.shields.io/badge/language-C-FFFFFF?logo=c&logoColor=white)](libkc3)
 [![License](https://img.shields.io/badge/license-kmx.io-white)](LICENSE.md)
 
@@ -34,9 +34,6 @@ Every operation on the database is controlled by C code in the end.
 
 You can easily convert each KC3 function to a C function. KC3 is both
 a language and a runtime with powerful, scaling data structures.
-
-This is a development branch, for the latest release see
-[KC3 v0.1.17](https://git.kmx.io/kc3-lang/kc3/_tree/v0.1.17).
 
 KC3 is currently a programming language project, inspired by C, Elixir
 and Common Lisp. It could be described as C with Elixir modules,
