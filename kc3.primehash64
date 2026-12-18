@@ -609,7 +609,7 @@ aaf96f31fbbcc6e8 json/json.h
 72f30e18d9ab0c2a json/sources.mk
 2e6e504da7ffd866 json/sources.sh
 0d964f158a04046c json/update_sources
-6dd1e8e4cad6493a kc3.index
+2fc2755febbad35e kc3.index
 8255822caa4b8049 kc3.version
 1847d8e2f5df8555 kc3c/Makefile
 733c6d0640a44944 kc3c/configure
@@ -745,10 +745,10 @@ a0b52307e65ab227 lib/kc3/0.2/integer.facts
 51fe1d96563e7a6b lib/kc3/0.2/io.kc3
 b3fcb04c795801b2 lib/kc3/0.2/json.kc3
 a33791b3283200ee lib/kc3/0.2/kc3.1.kc3
-f64f23782932ecb1 lib/kc3/0.2/kc3.dump
+311ff93016d53e2b lib/kc3/0.2/kc3.dump
 c14439f2bef3378f lib/kc3/0.2/kc3.facts
 4aa35de95d329cff lib/kc3/0.2/kc3/op.kc3
-02d3ae8d8ff341b6 lib/kc3/0.2/kpkg.dump
+756685765387566b lib/kc3/0.2/kpkg.dump
 10be716083dd7cdf lib/kc3/0.2/kpkg.kc3
 41e78ef7b294e3a1 lib/kc3/0.2/kpkg/package.kc3
 821e7e9ba02b473f lib/kc3/0.2/kpkg/repos/automake.kc3
@@ -1618,8 +1618,8 @@ b6988279359d87c6 smtp/smtp.h
 c4ed61451da2c840 smtp/sources.sh
 4c5232d75f97d191 smtp/types.h
 0d964f158a04046c smtp/update_sources
-11dabad6420d5a24 sources.mk
-ebc3e619614d5f40 sources.sh
+f7e4f41ccaadc15e sources.mk
+3aaa3cd8e186c77f sources.sh
 85bb265593253449 test/Makefile
 f49daa6c874793f8 test/array_test.c
 09103d8ed8d6d031 test/base64_test.c
@@ -1711,6 +1711,8 @@ e18149efb2badb5f test/facts_test_load_file.facts
 08c37b39270c9915 test/facts_test_open_file.3.in.facts
 4cd48a0619066241 test/facts_test_save.expected.facts
 fe55564e67628ce9 test/facts_test_save_binary.expected.facts
+e6fbbb5b615bef61 test/facts_transaction/fail/f12rollback.kc3
+1143beb8765ec4d2 test/facts_transaction/success/f12rollback.kc3
 34a8c847da2a2a27 test/facts_with_test.c
 48fd448d166772b6 test/file_pwd_test.c
 1c754acb4b53a3b0 test/fn_test.c

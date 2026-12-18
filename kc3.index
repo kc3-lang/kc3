@@ -1711,6 +1711,8 @@ test/facts_test_open_file.3.expected.facts
 test/facts_test_open_file.3.in.facts
 test/facts_test_save.expected.facts
 test/facts_test_save_binary.expected.facts
+test/facts_transaction/fail/f12rollback.kc3
+test/facts_transaction/success/f12rollback.kc3
 test/facts_with_test.c
 test/file_pwd_test.c
 test/fn_test.c
