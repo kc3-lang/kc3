@@ -25,11 +25,12 @@
 #define SKIPLIST_NODE_LINKS___NAME$(node) \
   ((s_skiplist_node___NAME$ **) (((s_skiplist_node___NAME$ *) node) + 1))
 
-#define SKIPLIST_NODE_NEXT___NAME$(node, height) \
+#define SKIPLIST_NODE_NEXT___NAME$(node, height)        \
   (SKIPLIST_NODE_LINKS___NAME$(node)[height])
 
-#define SKIPLIST_NODE_SIZE___NAME$(height) \
-  (sizeof(s_skiplist_node___NAME$) + (height) * sizeof(_TYPE$))
+#define SKIPLIST_NODE_SIZE___NAME$(height)              \
+  (sizeof(s_skiplist_node___NAME$) + (height) *         \
+   sizeof(s_skiplist_node___NAME$ *))
 
 s_skiplist_node___NAME$ *
 skiplist_node_init

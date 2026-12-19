@@ -25,11 +25,12 @@
 #define SKIPLIST_NODE_LINKS__fact(node) \
   ((s_skiplist_node__fact **) (((s_skiplist_node__fact *) node) + 1))
 
-#define SKIPLIST_NODE_NEXT__fact(node, height) \
+#define SKIPLIST_NODE_NEXT__fact(node, height)        \
   (SKIPLIST_NODE_LINKS__fact(node)[height])
 
-#define SKIPLIST_NODE_SIZE__fact(height) \
-  (sizeof(s_skiplist_node__fact) + (height) * sizeof(s_fact *))
+#define SKIPLIST_NODE_SIZE__fact(height)              \
+  (sizeof(s_skiplist_node__fact) + (height) *         \
+   sizeof(s_skiplist_node__fact *))
 
 s_skiplist_node__fact *
 skiplist_node_init
