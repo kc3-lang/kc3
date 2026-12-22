@@ -90,8 +90,10 @@ skiplist_find__fact
   while (level--) {
     s_skiplist_node__fact *n = node;
     s8 c = -1;
-    while (n && (c = skiplist->compare(fact, n->fact)) > 0)
+    while (n && (c = skiplist->compare(n->fact, fact)) < 0) {
+      node = n;
       n = SKIPLIST_NODE_NEXT__fact(n, level);
+    }
     if (c == 0)
       return n;
   }
