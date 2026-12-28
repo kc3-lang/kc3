@@ -53,6 +53,7 @@ void skiplist__fact_test (void);
 TEST_CASE_PROTOTYPE(skiplist__fact_find);
 TEST_CASE_PROTOTYPE(skiplist__fact_insert);
 TEST_CASE_PROTOTYPE(skiplist__fact_new_delete);
+TEST_CASE_PROTOTYPE(skiplist__fact_null);
 TEST_CASE_PROTOTYPE(skiplist__fact_random_height);
 TEST_CASE_PROTOTYPE(skiplist__fact_remove);
 TEST_CASE_PROTOTYPE(skiplist__fact_remove_all);
@@ -61,6 +62,7 @@ void skiplist__fact_test (void)
 {
   TEST_CASE_RUN(skiplist__fact_new_delete);
   TEST_CASE_RUN(skiplist__fact_random_height);
+  TEST_CASE_RUN(skiplist__fact_null);
   TEST_CASE_RUN(skiplist__fact_insert);
   TEST_CASE_RUN(skiplist__fact_remove);
   TEST_CASE_RUN(skiplist__fact_remove_all);
@@ -203,6 +205,26 @@ TEST_CASE(skiplist__fact_new_delete)
   TEST_EQ(skiplist_new__fact(U8_MAX, 3.0), NULL);
 }
 TEST_CASE_END(skiplist__fact_new_delete)
+
+TEST_CASE(skiplist__fact_null)
+{
+  s_skiplist_node__fact *node;
+  s_skiplist__fact *skiplist;
+  TEST_ASSERT((skiplist = skiplist_new__fact(5, 2.0)));
+  TEST_EQ(skiplist_find__fact(skiplist, NULL), NULL);
+  TEST_ASSERT((node = skiplist_insert__fact(skiplist, NULL)));
+  TEST_ASSERT(node != skiplist->head);
+  TEST_EQ(skiplist->length, 1);
+  TEST_EQ(skiplist_find__fact(skiplist, NULL), node);
+  TEST_EQ(skiplist_insert__fact(skiplist, NULL), node);
+  TEST_EQ(skiplist->length, 1);
+  TEST_ASSERT(skiplist_remove__fact(skiplist, NULL));
+  TEST_EQ(skiplist->length, 0);
+  TEST_EQ(skiplist_find__fact(skiplist, NULL), NULL);
+  TEST_ASSERT(! skiplist_remove__fact(skiplist, NULL));
+  skiplist_delete__fact(skiplist);
+}
+TEST_CASE_END(skiplist__fact_null)
 
 TEST_CASE(skiplist__fact_random_height)
 {

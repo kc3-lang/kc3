@@ -92,13 +92,14 @@ skiplist_find___NAME$
   s_skiplist_node___NAME$ *node = skiplist->head;
   u8 level = node->height;
   while (level--) {
-    s_skiplist_node___NAME$ *n = node;
+    s_skiplist_node___NAME$ *n =
+      SKIPLIST_NODE_NEXT___NAME$(node, level);
     s8 c = -1;
     while (n && (c = skiplist->compare(n->_NAME$, _NAME$)) < 0) {
       node = n;
       n = SKIPLIST_NODE_NEXT___NAME$(n, level);
     }
-    if (c == 0)
+    if (n && c == 0)
       return n;
   }
   return NULL;
