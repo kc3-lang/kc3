@@ -25,38 +25,43 @@
 
   ∀ U ∈ ℕ : 1 < U
   ∀ n ∈ ℕ*
-  ∀ r ∈ ℕ : r ≤ n
+  ∀ r ∈ ℕ* : r ≤ n
   ∀ random : ℕ* ⟶ ℕ
              random(n) ∈ [0..n-1]
              ∀ i ∈ [0..n-1], P(random(n) = i) = n⁻¹               (i)
-  Qᵣ := random(Uⁿ) < Uⁿ⁻ʳ
+  Qᵣ := random(Uⁿ⁻¹) < Uⁿ⁻ʳ
 
   (i) ⇒        P(random(n) < v) = ∑ᵢ₌₀ᵛ⁻¹ P(random(n) = i)
       ⇒        P(random(n) < v) = v . n⁻¹                        (ii)
 
-      ⇒    P(random(Uⁿ) < Uⁿ⁻ʳ) = Uⁿ⁻ʳ . (Uⁿ)⁻¹
-      ⇔                   P(Qᵣ) = U⁻ʳ                           (iii)
+      ⇒  P(random(Uⁿ⁻¹) < Uⁿ⁻ʳ) = Uⁿ⁻ʳ . (Uⁿ⁻¹)⁻¹
+      ⇔                     P(Qᵣ) = U¹⁻ʳ                         (iii)
 
-  P(Qₙ) = P(random(Uⁿ) < U⁰)
-        = P(random(Uⁿ) < 1)
-        = P(random(Uⁿ) = 0)
-        = U⁻ⁿ
+  P(Qₙ) = P(random(Uⁿ⁻¹) < U⁰)
+        = P(random(Uⁿ⁻¹) < 1)
+        = P(random(Uⁿ⁻¹) = 0)
+        = U¹⁻ⁿ
 
   R := maxᵣ(Qᵣ)
-     = maxᵣ(random(Uⁿ) < Uⁿ⁻ʳ)
-     = maxᵣ(random(Uⁿ) + 1 ≤ Uⁿ⁻ʳ)
-     = maxᵣ(logᵤ(random(Uⁿ) + 1) ≤ n - r)
-     = maxᵣ(⌈logᵤ(random(Uⁿ) + 1)⌉ ≤ n - r)
-     = maxᵣ(r ≤ n - ⌈logᵤ(random(Uⁿ) + 1)⌉)
-     = n - ⌈logᵤ(random(Uⁿ) + 1)⌉                                (iv)
+     = maxᵣ(random(Uⁿ⁻¹) < Uⁿ⁻ʳ)
+     = maxᵣ(random(Uⁿ⁻¹) + 1 ≤ Uⁿ⁻ʳ)
+     = maxᵣ(logᵤ(random(Uⁿ⁻¹) + 1) ≤ n - r)
+     = maxᵣ(⌈logᵤ(random(Uⁿ⁻¹) + 1)⌉ ≤ n - r)
+     = maxᵣ(r ≤ n - ⌈logᵤ(random(Uⁿ⁻¹) + 1)⌉)
+     = n - ⌈logᵤ(random(Uⁿ⁻¹) + 1)⌉                              (iv)
 
-                       0 ≤ random(Uⁿ) < Uⁿ
-   ⇔                   1 ≤ random(Uⁿ)+1 ≤ Uⁿ
-   ⇔        logᵤ(1) ≤ logᵤ(random(Uⁿ)+1) ≤ logᵤ(Uⁿ)
-   ⇔             0 ≤ ⌈logᵤ(random(Uⁿ)+1)⌉ ≤ n
-   ⇔           -n ≤ -⌈logᵤ(random(Uⁿ)+1)⌉ ≤ 0
-   ⇔         0 ≤ n - ⌈logᵤ(random(Uⁿ)+1)⌉ ≤ n
-   ⇔                      0 ≤ R ≤ n                               (v)
+                     0 ≤ random(Uⁿ⁻¹) < Uⁿ⁻¹
+   ⇔                 1 ≤ random(Uⁿ⁻¹)+1 ≤ Uⁿ⁻¹
+   ⇔      logᵤ(1) ≤ logᵤ(random(Uⁿ⁻¹)+1) ≤ logᵤ(Uⁿ⁻¹)
+   ⇔           0 ≤ ⌈logᵤ(random(Uⁿ⁻¹)+1)⌉ ≤ n - 1
+   ⇔     1 - n ≤ -⌈logᵤ(random(Uⁿ⁻¹)+1)⌉ ≤ 0
+   ⇔       1 ≤ n - ⌈logᵤ(random(Uⁿ⁻¹)+1)⌉ ≤ n
+   ⇔                    1 ≤ R ≤ n                               (v)
+
+  For U ∈ ℝ, 1 < U, let qᵢ := ⌊Uⁱ⌋. The implementation stores qᵢ,
+  chooses random(qₙ₋₁), and applies the same thresholds. Therefore:
+
+  P(Qᵣ) = P(random(qₙ₋₁) < qₙ₋ᵣ) = qₙ₋ᵣ . qₙ₋₁⁻¹          (vi)
 */
 
 void
@@ -106,15 +111,15 @@ skiplist_height_table_init__fact
 {
   t_skiplist_height *height_table;
   u8 h;
-  f64 w = spacing;
-  f64 end = w;
+  f64 w = 1.0;
+  if (! (spacing < (f64) SKIPLIST_HEIGHT_MAX))
+    return NULL;
   height_table = SKIPLIST_HEIGHT_TABLE__fact(skiplist);
   for (h = 0; h < skiplist->max_height; h++) {
-    w *= spacing;
-    end += w;
-    if (end >= (f64) SKIPLIST_HEIGHT_MAX)
+    if (! (w < (f64) SKIPLIST_HEIGHT_MAX))
       return NULL;
-    height_table[h] = end;
+    height_table[h] = w;
+    w *= spacing;
   }
   return skiplist;
 }
@@ -229,7 +234,7 @@ skiplist_random_height__fact
   k = j;
   i = 0;
   while (i < skiplist->max_height - 1 &&
-         k > height_table[i])
+         k >= height_table[i])
     i++;
   height = skiplist->max_height - i;
   assert(height);

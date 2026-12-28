@@ -207,11 +207,20 @@ TEST_CASE_END(skiplist__fact_new_delete)
 TEST_CASE(skiplist__fact_random_height)
 {
   uw count[5] = {0};
+  const uw expected[5] = {131072, 65536, 32768, 16384, 16384};
+  const t_skiplist_height expected_table[5] = {1, 2, 4, 8, 16};
   u8 height;
   uw i;
   s_skiplist__fact *skiplist;
+  const t_skiplist_height *table;
   TEST_ASSERT((skiplist = skiplist_new__fact(5, 2.0)));
-  i = 4096;
+  table = SKIPLIST_HEIGHT_TABLE__fact(skiplist);
+  i = 0;
+  while (i < 5) {
+    TEST_EQ(table[i], expected_table[i]);
+    i++;
+  }
+  i = 262144;
   while (i--) {
     height = skiplist_random_height__fact(skiplist);
     TEST_ASSERT(height >= 1 && height <= 5);
@@ -219,7 +228,8 @@ TEST_CASE(skiplist__fact_random_height)
   }
   i = 0;
   while (i < 5) {
-    TEST_ASSERT(count[i]);
+    TEST_ASSERT(count[i] >= expected[i] - expected[i] / 20);
+    TEST_ASSERT(count[i] <= expected[i] + expected[i] / 20);
     i++;
   }
   skiplist_delete__fact(skiplist);
