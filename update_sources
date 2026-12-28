@@ -151,7 +151,7 @@ KC3_TEST_TLS_SOURCES="$(ls test/tls/*.expected test/tls/*.kc3)
 test/tls_test"
 sources KC3_TEST_TLS_SOURCES "$KC3_TEST_TLS_SOURCES"
 
-KC3_OTHER_SOURCES="benchmark/README.md
+KC3_OTHER_SOURCES="benchmark/skiplist/README.md
 $(ls *.md | grep -v audit.md)
 Makefile
 config_common

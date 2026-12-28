@@ -18,9 +18,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include "../libkc3/compare.h"
-#include "../libkc3/skiplist__fact.h"
-#include "../libkc3/skiplist_node__fact.h"
+#include "../../libkc3/compare.h"
+#include "../../libkc3/skiplist__fact.h"
+#include "../../libkc3/skiplist_node__fact.h"
 
 #define DEFAULT_COUNT      ((uw) 100000)
 #define DEFAULT_ROUNDS     ((uw) 5)

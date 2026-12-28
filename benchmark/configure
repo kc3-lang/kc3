@@ -13,120 +13,14 @@
 
 set -e
 
-echo "$0"
-export BUILD_TOP="$(dirname "$PWD")"
-export DIR="$(basename "$PWD")"
-export SRC_TOP="$(dirname "$(cd "$(dirname "$0")" && pwd)")"
+BENCHMARK_SRC="$(cd "$(dirname "$0")" && pwd)"
 
-. "${SRC_TOP}/config.subr"
+echo "${BENCHMARK_SRC}/configure"
 
-config_prog skiplist
-
-. "${SRC_DIR}/sources.sh"
-
-OBJECTS="$(c2ext .main.o "$SOURCES")"
-echo "OBJECTS = $OBJECTS" >> ${CONFIG_MK}
-
-OBJECTS_ASAN="$(c2ext .asan.o "$SOURCES")"
-echo "OBJECTS_ASAN = $OBJECTS_ASAN" >> ${CONFIG_MK}
-
-OBJECTS_COV="$(c2ext .cov.o "$SOURCES")"
-OBJECTS_COV="$OBJECTS_COV $COV_PROFILE_LIB"
-echo "OBJECTS_COV = $OBJECTS_COV" >> ${CONFIG_MK}
-
-OBJECTS_DEBUG="$(c2ext .debug.o "$SOURCES")"
-echo "OBJECTS_DEBUG = $OBJECTS_DEBUG" >> ${CONFIG_MK}
-
-# Common config for all targets
-CFLAGS="$CFLAGS -W -Wall -Werror -std=c11 -pedantic -pipe -pthread"
-LDFLAGS="-L${BUILD_TOP}/libkc3 $LDFLAGS"
-LDFLAGS="$LDFLAGS ${EXPORT_DYNAMIC}"
-config_asan
-config_gnu
-config_i386
-config_have_f80
-config_have_f128
-config_win32
-config_win64
-pkg_config libbsd-overlay
-pkg_config libffi
-config_lib m -lm 2>/dev/null
-case "$(uname -s)" in
-    Darwin)
-        LIBS="$LIBS -rpath @executable_path/../libkc3"
-        ;;
-    Linux)
-        LIBS="$LIBS -rpath ${LIBDIR}"
-        if [ -d /lib64 ]; then
-            LIBS="$LIBS -rpath /lib64"
-        fi
-        ;;
-    OpenBSD)
-        LIBS="$LIBS -rpath ${LIBDIR}"
-        LIBS="$LIBS -rpath ${BUILD_TOP}/libkc3"
-        ;;
-    MINGW64*)
-        ;;
-    *)
-        LIBS="$LIBS -rpath ${LIBDIR}"
-esac
-
-# Asan config
-CPPFLAGS_ASAN="$CPPFLAGS"
-CFLAGS_ASAN="$CFLAGS -DDEBUG -O1 -g"
-CFLAGS_ASAN="$CFLAGS_ASAN -fsanitize=address -fno-omit-frame-pointer"
-LIBASAN=$(${CC} -print-file-name=libasan.so)
-LIBASAN_DIR=$(dirname "$LIBASAN")
-LDFLAGS_ASAN="$LDFLAGS -L$LIBASAN_DIR"
-LIBS_ASAN="$(${CC} -print-file-name=libasan.so)"
-LIBS_ASAN="$LIBS_ASAN $LIBS -lkc3_asan"
-
-# Coverage config
-CPPFLAGS_COV="$CPPFLAGS"
-CFLAGS_COV="$CFLAGS -fprofile-arcs -ftest-coverage"
-LDFLAGS_COV="$LDFLAGS"
-LIBS_COV="$LIBS -lkc3_cov"
-
-# Debug config
-CPPFLAGS_DEBUG="$CPPFLAGS"
-CFLAGS_DEBUG="$CFLAGS -DDEBUG -O0 -g"
-LDFLAGS_DEBUG="$LDFLAGS"
-LIBS_DEBUG="$LIBS -lkc3_debug"
-
-# Main config
-DEFAULT_CFLAGS="-O2"
-if [ "x$ENV_CFLAGS" = "x" ]; then
-    CFLAGS="$CFLAGS $DEFAULT_CFLAGS"
+if [ "$PWD" != "$BENCHMARK_SRC" ] && ! [ -h Makefile ]; then
+    echo "-> $PWD/Makefile"
+    ln -sf "${BENCHMARK_SRC}/Makefile" Makefile
 fi
-CFLAGS="$CFLAGS -DNDEBUG"
-LIBS="$LIBS -lkc3"
 
-echo "HAVE_ASAN = $HAVE_ASAN" >> ${CONFIG_MK}
-echo "CPPFLAGS = $CPPFLAGS" >> ${CONFIG_MK}
-echo "CFLAGS = $CFLAGS" >> ${CONFIG_MK}
-echo "LDFLAGS = $LDFLAGS" >> ${CONFIG_MK}
-echo "LIBS = $LIBS" >> ${CONFIG_MK}
-echo >> ${CONFIG_MK}
-echo "CPPFLAGS_ASAN = $CPPFLAGS_ASAN" >> ${CONFIG_MK}
-echo "CFLAGS_ASAN = $CFLAGS_ASAN" >> ${CONFIG_MK}
-echo "LDFLAGS_ASAN = $LDFLAGS_ASAN" >> ${CONFIG_MK}
-echo "LIBS_ASAN = $LIBS_ASAN" >> ${CONFIG_MK}
-echo >> ${CONFIG_MK}
-echo "CPPFLAGS_COV = $CPPFLAGS_COV" >> ${CONFIG_MK}
-echo "CFLAGS_COV = $CFLAGS_COV" >> ${CONFIG_MK}
-echo "LDFLAGS_COV = $LDFLAGS_COV" >> ${CONFIG_MK}
-echo "LIBS_COV = $LIBS_COV" >> ${CONFIG_MK}
-echo >> ${CONFIG_MK}
-echo "CPPFLAGS_DEBUG = $CPPFLAGS_DEBUG" >> ${CONFIG_MK}
-echo "CFLAGS_DEBUG = $CFLAGS_DEBUG" >> ${CONFIG_MK}
-echo "LDFLAGS_DEBUG = $LDFLAGS_DEBUG" >> ${CONFIG_MK}
-echo "LIBS_DEBUG = $LIBS_DEBUG" >> ${CONFIG_MK}
-
-update_build_c
-update_build_prog
-
-build_o_c
-build_prog
-
-update_config_mk
-update_makefile
+mkdir -p skiplist
+(cd skiplist && "${BENCHMARK_SRC}/skiplist/configure"; )

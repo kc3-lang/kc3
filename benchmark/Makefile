@@ -10,22 +10,22 @@
 ## AUTHOR BE CONSIDERED LIABLE FOR THE USE AND PERFORMANCE OF
 ## THIS SOFTWARE.
 
-all: build
+all:
+	${MAKE} -C skiplist all
 
-include config.mk
-include sources.mk
+build:
+	${MAKE} -C skiplist build
 
-build: ${PROG}
+clean:
+	${MAKE} -C skiplist clean
 
-clean::
-	rm -f ${PROG} ${PROG_ASAN} ${PROG_COV} ${PROG_DEBUG}
+distclean:
+	${MAKE} -C skiplist distclean
 
-distclean:: clean
-
-run: build
-	./${PROG} ${ARGS}
+run:
+	${MAKE} -C skiplist run ARGS="${ARGS}"
 
 update_sources:
 	./update_sources
 
-.PHONY: all build run update_sources
+.PHONY: all build clean distclean run update_sources
