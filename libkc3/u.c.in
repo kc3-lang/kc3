@@ -207,15 +207,17 @@ u_bits$ * u_bits$_random (u_bits$ *u)
 
 u_bits$ * u_bits$_random_uniform (u_bits$ *u, u_bits$ max)
 {
-#if HAVE_F80
-  f80 x;
-  f80_random(&x);
-#else
-  f64 x;
-  f64_random(&x);
-#endif
-  x *= max;
-  *u = (u_bits$) x;
+  u_bits$ min;
+  u_bits$ x;
+  assert(u);
+  assert(max);
+  if (! u || ! max)
+    return NULL;
+  min = -max % max;
+  do {
+    u_bits$_random(&x);
+  } while (x < min);
+  *u = x % max;
   return u;
 }
 
@@ -223,6 +225,10 @@ u_bits$ * u_bits$_random_uniform (u_bits$ *u, u_bits$ max)
 
 u_bits$ * u_bits$_random_uniform (u_bits$ *u, u_bits$ max)
 {
+  assert(u);
+  assert(max);
+  if (! u || ! max)
+    return NULL;
   *u = arc4random_uniform(max);
   return u;
 }

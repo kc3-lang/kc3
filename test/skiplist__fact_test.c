@@ -14,6 +14,7 @@
 #include <string.h>
 #include "../libkc3/fact.h"
 #include "../libkc3/skiplist__fact.h"
+#include "../libkc3/skiplist_node__fact.h"
 #include "fact_test.h"
 #include "test.h"
 
@@ -52,13 +53,17 @@ void skiplist__fact_test (void);
 TEST_CASE_PROTOTYPE(skiplist__fact_find);
 TEST_CASE_PROTOTYPE(skiplist__fact_insert);
 TEST_CASE_PROTOTYPE(skiplist__fact_new_delete);
+TEST_CASE_PROTOTYPE(skiplist__fact_random_height);
 TEST_CASE_PROTOTYPE(skiplist__fact_remove);
+TEST_CASE_PROTOTYPE(skiplist__fact_remove_all);
 
 void skiplist__fact_test (void)
 {
   TEST_CASE_RUN(skiplist__fact_new_delete);
+  TEST_CASE_RUN(skiplist__fact_random_height);
   TEST_CASE_RUN(skiplist__fact_insert);
   TEST_CASE_RUN(skiplist__fact_remove);
+  TEST_CASE_RUN(skiplist__fact_remove_all);
   TEST_CASE_RUN(skiplist__fact_find);
 }
 
@@ -189,8 +194,37 @@ TEST_CASE(skiplist__fact_new_delete)
       SKIPLIST__FACT_TEST_NEW_DELETE(*h, *s);
     }
   }
+  TEST_EQ(skiplist_new__fact(0, 2.0), NULL);
+  TEST_EQ(skiplist_new__fact(2, 1.0), NULL);
+  TEST_EQ(skiplist_new__fact(2, 0.0), NULL);
+  TEST_EQ(skiplist_new__fact(2, -2.0), NULL);
+  TEST_EQ(skiplist_new__fact(2, __builtin_nan("")), NULL);
+  TEST_EQ(skiplist_new__fact(2, __builtin_inf()), NULL);
+  TEST_EQ(skiplist_new__fact(U8_MAX, 3.0), NULL);
 }
 TEST_CASE_END(skiplist__fact_new_delete)
+
+TEST_CASE(skiplist__fact_random_height)
+{
+  uw count[5] = {0};
+  u8 height;
+  uw i;
+  s_skiplist__fact *skiplist;
+  TEST_ASSERT((skiplist = skiplist_new__fact(5, 2.0)));
+  i = 4096;
+  while (i--) {
+    height = skiplist_random_height__fact(skiplist);
+    TEST_ASSERT(height >= 1 && height <= 5);
+    count[height - 1]++;
+  }
+  i = 0;
+  while (i < 5) {
+    TEST_ASSERT(count[i]);
+    i++;
+  }
+  skiplist_delete__fact(skiplist);
+}
+TEST_CASE_END(skiplist__fact_random_height)
 
 TEST_CASE(skiplist__fact_remove)
 {
@@ -246,3 +280,34 @@ TEST_CASE(skiplist__fact_remove)
   }
 }
 TEST_CASE_END(skiplist__fact_remove)
+
+TEST_CASE(skiplist__fact_remove_all)
+{
+  s_fact fact[3];
+  uw i;
+  s_skiplist_node__fact *node;
+  s_skiplist__fact *skiplist;
+  fact_test_init_1(fact, "{a, b}");
+  fact_test_init_1(fact + 1, "{c, d}");
+  fact_test_init_1(fact + 2, "{e, f}");
+  TEST_ASSERT((skiplist = skiplist_new__fact(5, 2.0)));
+  TEST_ASSERT((node = skiplist_insert__fact(skiplist, fact)));
+  TEST_EQ(skiplist_insert__fact(skiplist, fact), node);
+  TEST_EQ(skiplist->length, 1);
+  TEST_ASSERT(skiplist_insert__fact(skiplist, fact + 1));
+  TEST_ASSERT(skiplist_insert__fact(skiplist, fact + 2));
+  TEST_EQ(skiplist->length, 3);
+  skiplist_remove_all__fact(skiplist);
+  TEST_EQ(skiplist->length, 0);
+  i = 0;
+  while (i < skiplist->max_height) {
+    TEST_EQ(SKIPLIST_NODE_NEXT__fact(skiplist->head, i), NULL);
+    i++;
+  }
+  TEST_ASSERT(! skiplist_remove__fact(skiplist, fact));
+  skiplist_delete__fact(skiplist);
+  fact_test_clean_1(fact);
+  fact_test_clean_1(fact + 1);
+  fact_test_clean_1(fact + 2);
+}
+TEST_CASE_END(skiplist__fact_remove_all)

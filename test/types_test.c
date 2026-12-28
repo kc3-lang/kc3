@@ -11,16 +11,51 @@
  * THIS SOFTWARE.
  */
 #include "../libkc3/types.h"
+#if HAVE_F80
+#include "../libkc3/f80.h"
+#endif
 #include "../libkc3/sym.h"
+#include "../libkc3/u64.h"
 #include "test.h"
 
 void types_test (void);
+TEST_CASE_PROTOTYPE(types_random);
 TEST_CASE_PROTOTYPE(types_sizeof);
 
 void types_test (void)
 {
+  TEST_CASE_RUN(types_random);
   TEST_CASE_RUN(types_sizeof);
 }
+
+TEST_CASE(types_random)
+{
+  uw i;
+  u64 u;
+  bool high = false;
+  bool low = false;
+#if HAVE_F80
+  f80 x;
+#endif
+  i = 4096;
+  while (i--) {
+#if HAVE_F80
+    TEST_EQ(f80_random(&x), &x);
+    TEST_ASSERT(x >= 0.0L && x < 1.0L);
+#endif
+    TEST_EQ(u64_random_uniform(&u, 1000), &u);
+    TEST_ASSERT(u < 1000);
+    if (u < 500)
+      low = true;
+    else
+      high = true;
+  }
+  TEST_ASSERT(low);
+  TEST_ASSERT(high);
+  TEST_EQ(u64_random_uniform(&u, U64_MAX), &u);
+  TEST_ASSERT(u < U64_MAX);
+}
+TEST_CASE_END(types_random)
 
 TEST_CASE(types_sizeof)
 {

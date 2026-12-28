@@ -207,15 +207,17 @@ u16 * u16_random (u16 *u)
 
 u16 * u16_random_uniform (u16 *u, u16 max)
 {
-#if HAVE_F80
-  f80 x;
-  f80_random(&x);
-#else
-  f64 x;
-  f64_random(&x);
-#endif
-  x *= max;
-  *u = (u16) x;
+  u16 min;
+  u16 x;
+  assert(u);
+  assert(max);
+  if (! u || ! max)
+    return NULL;
+  min = -max % max;
+  do {
+    u16_random(&x);
+  } while (x < min);
+  *u = x % max;
   return u;
 }
 
@@ -223,6 +225,10 @@ u16 * u16_random_uniform (u16 *u, u16 max)
 
 u16 * u16_random_uniform (u16 *u, u16 max)
 {
+  assert(u);
+  assert(max);
+  if (! u || ! max)
+    return NULL;
   *u = arc4random_uniform(max);
   return u;
 }

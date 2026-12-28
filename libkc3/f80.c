@@ -124,22 +124,11 @@ f80 * f80_init_copy (f80 *x, f80 src)
   return x;
 }
 
-typedef union _80 {
-  f80 f80;
-  u64 u64[2];
-  s64 s64[2];
-} u_80;
-
 f80 * f80_random (f80 *x)
 {
-  u_80 u;
-  u_80 mask;
-  arc4random_buf(&u, 15);
-  mask.u64[0] = 0x7FFFFFFFFFFFFFFF;
-  mask.u64[1] = 0xFFFFFFFFFFFFC000;
-  u.u64[0] &= mask.u64[0];
-  u.u64[1] &= mask.u64[1];
-  *x = u.f80;
+  u64 u;
+  u64_random(&u);
+  *x = (f80) u / ((f80) U64_MAX + 1.0L);
   return x;
 }
 

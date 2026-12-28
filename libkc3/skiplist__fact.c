@@ -63,12 +63,11 @@ void
 skiplist_clean__fact
 (s_skiplist__fact *skiplist)
 {
-  s_skiplist_node__fact *node;
   assert(skiplist);
   assert(skiplist->head);
-  while ((node = SKIPLIST_NODE_NEXT__fact(skiplist->head, 0)))
-    skiplist_remove__fact(skiplist, node->fact);
+  skiplist_remove_all__fact(skiplist);
   skiplist_node_delete__fact(skiplist->head);
+  skiplist->head = NULL;
 }
 
 void
@@ -113,7 +112,7 @@ skiplist_height_table_init__fact
   for (h = 0; h < skiplist->max_height; h++) {
     w *= spacing;
     end += w;
-    if (end > (f64) SKIPLIST_HEIGHT_MAX)
+    if (end >= (f64) SKIPLIST_HEIGHT_MAX)
       return NULL;
     height_table[h] = end;
   }
@@ -127,8 +126,11 @@ skiplist_init__fact
  f64 spacing)
 {
   assert(skiplist);
+  if (! max_height || ! (spacing > 1.0))
+    return NULL;
   skiplist->max_height = max_height;
-  skiplist_height_table_init__fact(skiplist, spacing);
+  if (! skiplist_height_table_init__fact(skiplist, spacing))
+    return NULL;
   skiplist->head = skiplist_node_new__fact(NULL, max_height);
   if (! skiplist->head)
     return NULL;
@@ -147,6 +149,8 @@ skiplist_insert__fact
   uw height;
   s_skiplist_node__fact *node;
   pred = skiplist_pred__fact(skiplist, fact);
+  if (! pred)
+    return NULL;
   next = SKIPLIST_NODE_NEXT__fact(pred, 0);
   next = SKIPLIST_NODE_NEXT__fact(next, 0);
   if (next && skiplist->compare(fact, next->fact) == 0) {
@@ -155,6 +159,10 @@ skiplist_insert__fact
   }
   height = skiplist_random_height__fact(skiplist);
   node = skiplist_node_new__fact(fact, height);
+  if (! node) {
+    skiplist_node_delete__fact(pred);
+    return NULL;
+  }
   skiplist_node_insert__fact(node, pred);
   skiplist->length++;
   skiplist_node_delete__fact(pred);
@@ -211,7 +219,7 @@ skiplist_random_height__fact
   const t_skiplist_height *height_table;
   sw i;
   u64 j;
-  sw max;
+  t_skiplist_height max;
   t_skiplist_height k;
   assert(skiplist);
   assert(skiplist->max_height);
@@ -237,9 +245,13 @@ skiplist_remove__fact
   s_skiplist_node__fact *pred;
   s_skiplist_node__fact *next;
   pred = skiplist_pred__fact(skiplist, fact);
-  assert(pred);
+  if (! pred)
+    return false;
   next = SKIPLIST_NODE_NEXT__fact(pred, 0);
-  assert(next);
+  if (! next) {
+    skiplist_node_delete__fact(pred);
+    return false;
+  }
   next = SKIPLIST_NODE_NEXT__fact(next, 0);
   if (!next || skiplist->compare(fact, next->fact) != 0) {
     skiplist_node_delete__fact(pred);
@@ -261,7 +273,18 @@ void
 skiplist_remove_all__fact
 (s_skiplist__fact *skiplist)
 {
+  uw level;
   s_skiplist_node__fact *node;
-  while ((node = SKIPLIST_NODE_NEXT__fact(skiplist->head, 0)))
-    skiplist_remove__fact(skiplist, node->fact);
+  s_skiplist_node__fact *next;
+  assert(skiplist);
+  assert(skiplist->head);
+  node = SKIPLIST_NODE_NEXT__fact(skiplist->head, 0);
+  while (node) {
+    next = SKIPLIST_NODE_NEXT__fact(node, 0);
+    skiplist_node_delete__fact(node);
+    node = next;
+  }
+  for (level = 0; level < skiplist->max_height; level++)
+    SKIPLIST_NODE_NEXT__fact(skiplist->head, level) = NULL;
+  skiplist->length = 0;
 }

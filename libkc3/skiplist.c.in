@@ -63,12 +63,11 @@ void
 skiplist_clean___NAME$
 (s_skiplist___NAME$ *skiplist)
 {
-  s_skiplist_node___NAME$ *node;
   assert(skiplist);
   assert(skiplist->head);
-  while ((node = SKIPLIST_NODE_NEXT___NAME$(skiplist->head, 0)))
-    skiplist_remove___NAME$(skiplist, node->_NAME$);
+  skiplist_remove_all___NAME$(skiplist);
   skiplist_node_delete___NAME$(skiplist->head);
+  skiplist->head = NULL;
 }
 
 void
@@ -113,7 +112,7 @@ skiplist_height_table_init___NAME$
   for (h = 0; h < skiplist->max_height; h++) {
     w *= spacing;
     end += w;
-    if (end > (f64) SKIPLIST_HEIGHT_MAX)
+    if (end >= (f64) SKIPLIST_HEIGHT_MAX)
       return NULL;
     height_table[h] = end;
   }
@@ -127,8 +126,11 @@ skiplist_init___NAME$
  f64 spacing)
 {
   assert(skiplist);
+  if (! max_height || ! (spacing > 1.0))
+    return NULL;
   skiplist->max_height = max_height;
-  skiplist_height_table_init___NAME$(skiplist, spacing);
+  if (! skiplist_height_table_init___NAME$(skiplist, spacing))
+    return NULL;
   skiplist->head = skiplist_node_new___NAME$(NULL, max_height);
   if (! skiplist->head)
     return NULL;
@@ -147,6 +149,8 @@ skiplist_insert___NAME$
   uw height;
   s_skiplist_node___NAME$ *node;
   pred = skiplist_pred___NAME$(skiplist, _NAME$);
+  if (! pred)
+    return NULL;
   next = SKIPLIST_NODE_NEXT___NAME$(pred, 0);
   next = SKIPLIST_NODE_NEXT___NAME$(next, 0);
   if (next && skiplist->compare(_NAME$, next->_NAME$) == 0) {
@@ -155,6 +159,10 @@ skiplist_insert___NAME$
   }
   height = skiplist_random_height___NAME$(skiplist);
   node = skiplist_node_new___NAME$(_NAME$, height);
+  if (! node) {
+    skiplist_node_delete___NAME$(pred);
+    return NULL;
+  }
   skiplist_node_insert___NAME$(node, pred);
   skiplist->length++;
   skiplist_node_delete___NAME$(pred);
@@ -211,7 +219,7 @@ skiplist_random_height___NAME$
   const t_skiplist_height *height_table;
   sw i;
   u64 j;
-  sw max;
+  t_skiplist_height max;
   t_skiplist_height k;
   assert(skiplist);
   assert(skiplist->max_height);
@@ -237,9 +245,13 @@ skiplist_remove___NAME$
   s_skiplist_node___NAME$ *pred;
   s_skiplist_node___NAME$ *next;
   pred = skiplist_pred___NAME$(skiplist, _NAME$);
-  assert(pred);
+  if (! pred)
+    return false;
   next = SKIPLIST_NODE_NEXT___NAME$(pred, 0);
-  assert(next);
+  if (! next) {
+    skiplist_node_delete___NAME$(pred);
+    return false;
+  }
   next = SKIPLIST_NODE_NEXT___NAME$(next, 0);
   if (!next || skiplist->compare(_NAME$, next->_NAME$) != 0) {
     skiplist_node_delete___NAME$(pred);
@@ -261,7 +273,18 @@ void
 skiplist_remove_all___NAME$
 (s_skiplist___NAME$ *skiplist)
 {
+  uw level;
   s_skiplist_node___NAME$ *node;
-  while ((node = SKIPLIST_NODE_NEXT___NAME$(skiplist->head, 0)))
-    skiplist_remove___NAME$(skiplist, node->_NAME$);
+  s_skiplist_node___NAME$ *next;
+  assert(skiplist);
+  assert(skiplist->head);
+  node = SKIPLIST_NODE_NEXT___NAME$(skiplist->head, 0);
+  while (node) {
+    next = SKIPLIST_NODE_NEXT___NAME$(node, 0);
+    skiplist_node_delete___NAME$(node);
+    node = next;
+  }
+  for (level = 0; level < skiplist->max_height; level++)
+    SKIPLIST_NODE_NEXT___NAME$(skiplist->head, level) = NULL;
+  skiplist->length = 0;
 }
