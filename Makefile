@@ -175,6 +175,9 @@ clean_dump:
 	rm -f test/httpd/kc3.dump
 	rm -f httpd/fx/kc3.dump
 
+clean_gen:
+	${MAKE} -C libkc3 clean_gen
+
 clean_kc3c:
 	find . \( -name '*.kc3c' -o -name '*.ekc3c' \) -print0 | xargs -0 rm -f
 

@@ -26,6 +26,9 @@ asan:
 build:
 	${MAKE} ${LIB}
 
+clean_gen:
+	rm -rf ${GENERATED_FILES}
+
 cov:
 	${MAKE} ${LIB_COV}
 
@@ -55,6 +58,7 @@ uninstall::
 	all \
 	asan \
 	build \
+	clean_gen \
 	cov \
 	debug \
 	gen \
