@@ -44,7 +44,6 @@ include sources.mk
 
 .configure.stamp: sources.mk ${SRC_DIR}/configure
 	${SRC_DIR}/configure
-	touch .configure.stamp
 
 DIST = kc3-${VER}
 
@@ -83,6 +82,12 @@ asan:
 assets:
 	make -C test/httpd/assets
 
+benchmark: .configure.stamp
+	${MAKE} gen
+	${MAKE} -C libtommath build
+	${MAKE} -C libkc3 build
+	${MAKE} -C benchmark run ARGS="${ARGS}"
+
 build:
 	${MAKE} .configure.stamp
 	${MAKE} gen
@@ -116,6 +121,7 @@ check: test
 	if ${HAVE_ASAN}; then ${MAKE} test_asan; fi
 
 clean::
+	${MAKE} -C benchmark clean
 	${MAKE} -C libtommath clean
 	${MAKE} -C libkc3 clean
 	${MAKE} -C ikc3 clean
@@ -388,6 +394,7 @@ distcheck_subdir:
 		make test test_debug
 
 distclean::
+	${MAKE} -C benchmark distclean
 	${MAKE} -C libtommath distclean
 	${MAKE} -C libkc3 distclean
 	${MAKE} -C ikc3 distclean
@@ -1981,6 +1988,7 @@ whitespace:
 	android \
 	asan \
 	assets \
+	benchmark \
 	build \
 	check \
 	cov \

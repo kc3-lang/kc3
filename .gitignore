@@ -4,6 +4,10 @@ android/egl/demo/app/build/
 android/egl/demo/app/src/main/assets/
 android/egl/demo/app/src/main/jni/obj
 bank/
+/benchmark/skiplist
+/benchmark/skiplist_asan
+/benchmark/skiplist_cov
+/benchmark/skiplist_debug
 .build/
 /build/
 build_c_asan

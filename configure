@@ -95,6 +95,7 @@ update_makefile
 env_reset
 
 SUBDIRS="
+benchmark
 ekc3
 event
 event_poll
@@ -134,3 +135,5 @@ git"
 fi
 
 config_subdirs $SUBDIRS
+
+touch .configure.stamp
