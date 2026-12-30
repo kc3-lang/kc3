@@ -10,23 +10,24 @@ lifetime. Constructors get a lock from the pool; final destructors put it
 back after its last use. Getting a lock means borrowing its storage, not
 acquiring the mutex or a read/write ownership mode.
 
-The first implementation should provide **bounded, nonblocking pool
-get/put operations**:
+The first implementation should provide **allocation-free get/put with
+constant-time bookkeeping under one dedicated mutex per pool**:
 
-- No allocation, deallocation, pthread initialization/destruction, blocking
-  pool mutex, logging, scheduler yield, or unbounded retry in get/put.
-- Get performs at most a configured number of atomic slot claims, then
-  returns a pointer or `NULL`.
-- Put performs a fixed amount of bookkeeping and one atomic publication.
+- No allocation, deallocation, pthread initialization/destruction, logging,
+  or pool resizing in get/put.
+- Get pops a free slot index from a preallocated vector used as a stack,
+  then returns the corresponding lock pointer or `NULL` if the pool is empty.
+- Put pushes the returned slot's index onto that same vector.
+- The pool mutex protects the vector, its count, and lease bookkeeping.
 - A failed get must be handled; it must never leave a published object
   without a required lock.
 
-This bounds the work performed by pool management. It does not give a
-wall-clock deadline on a general-purpose OS, or make `mutex_lock`,
-`rwlock_r`, or `rwlock_w` nonblocking. OpenBSD documents that mutex
-acquisition can wait for another thread. Hard real-time deployment also
-requires suitable scheduling, resident memory, verified atomic instruction
-behavior, and a separate policy for acquiring the actual locks.
+The stack operations are O(1), but waiting for the pool mutex can block.
+This design targets fast reuse, with no hard real-time or nonblocking
+guarantee for the complete get/put call. OpenBSD documents that mutex
+acquisition can wait for another thread. Acquiring a borrowed lock through
+`mutex_lock`, `rwlock_r`, or `rwlock_w` can also block independently of
+pool management.
 [OpenBSD mutex operations](https://man.openbsd.org/pthread_mutex_destroy.3)
 
 ## Existing implementation
@@ -55,9 +56,23 @@ merely because its structure contains a mutex field.
 
 ## Representation
 
-Use separate fixed-capacity arrays of mutex slots and rwlock slots. A slot
-contains its actual `s_mutex` or `s_rwlock`, an atomic lease flag, and
-immutable pool/index metadata needed to return it in constant work.
+Use separate mutex and rwlock pools. Each pool contains:
+
+- A fixed-capacity array of slots holding the actual locks.
+- A preallocated vector `free_indices[capacity]`, used as a stack of
+  available slot indices. This is a contiguous array, not a linked list.
+- A `free_count` marking the end of the populated part of that vector.
+- One dedicated native `pthread_mutex_t` protecting pool bookkeeping.
+
+A slot contains its actual `s_mutex` or `s_rwlock` and immutable pool/index
+metadata needed to return it in constant work. A separate `leased` field
+can support ownership checks; access it under the pool mutex. No atomic
+slot claims or per-thread search cursors are needed.
+
+At initialization, fill the vector with every slot index exactly once and
+set `free_count = capacity`. Only entries in `[0, free_count)` are active.
+The invariant is that each slot is either leased or occurs exactly once
+in the active free-index vector. The vector never grows or reallocates.
 
 Initialize the arrays once, before concurrent use. Never relocate a slot,
 copy an initialized native lock, or `realloc` an active array. In
@@ -86,56 +101,53 @@ does not search the pool. Passing a stack or independently allocated lock
 to pool put is an ownership error. Keep pooled and unpooled APIs distinct
 during migration so this provenance is explicit.
 
-## Bounded shared-pool algorithm
+## Vector stack and pool mutex
 
-Start with slot flags instead of a linked free list. This avoids a shared
-free-list head, ABA-sensitive next pointers, and an unbounded CAS retry
-loop. The tradeoff is that a short search can fail while some other slot
-is free.
+Get and put use the same short critical section for their respective pool.
+The mutex pool and rwlock pool have independent bookkeeping mutexes.
 
-Each registered thread has a small cursor per pool. Registration assigns
-different starting positions and touches the cursor storage before the
-thread enters a timing-sensitive phase. A cursor has a single owning
-thread and is never shared concurrently.
+1. **Get:** acquire the pool mutex. If `free_count == 0`, release it and
+   return `NULL`. Otherwise pop `index = free_indices[--free_count]`, mark
+   the slot leased, and take a pointer to its lock. Release the pool mutex
+   before returning the pointer.
+2. **Put:** after the lifetime requirements below are satisfied, recover
+   the owning pool and slot index from the lock pointer. Acquire that
+   pool's mutex, verify the lease and available stack capacity, clear the
+   owning object's pointer, mark the slot free, and push
+   `free_indices[free_count++] = index`. Release the pool mutex. Do not
+   access the returned slot afterward.
 
-1. **Get:** starting at the cursor, try at most `probe_limit` slots. Claim
-   a slot with `atomic_flag_test_and_set_explicit(...,
-   memory_order_acquire)`. A previously clear flag means this caller owns
-   the slot. Return its lock pointer and advance the cursor. Otherwise
-   advance to the next slot, wrapping at capacity.
-2. **Get failure:** after the bounded search, advance the cursor and
-   return `NULL`. This means "unavailable within the probe budget", not
-   proof that every slot is leased. Do not retry internally until success.
-3. **Put:** after the lifetime requirements below are satisfied, recover
-   the slot, clear the owning object's pointer, finish any private
-   bookkeeping, then clear the lease flag with release ordering. Do not
-   access the slot again after publishing it as free.
+The core stack operations are:
 
-Use proper atomic initialization before publication, not an assumption
-that arbitrary zeroed bytes initialize an atomic flag. C11 specifies
-lock-free operations for `atomic_flag`; inspect generated code and measure
-the supported targets before claiming a platform timing bound. The
-acquire/release pair transfers slot bookkeeping between successive leases.
-[C11 draft N1570, sections 7.17.3 and 7.17.8](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf)
+```c
+/* Get: under the pool mutex, after checking free_count > 0. */
+index = pool->free_indices[--pool->free_count];
+lock = &pool->slots[index].lock;
 
-Put can run on a different thread from get: it publishes to the slot's
-pool, not to the acquiring thread's private free list. No deferred-return
-allocation or queue is required. Cursor registration is only needed for
-get, not for returning an existing valid lease.
+/* Put: under the pool mutex, after validating the returned lease. */
+pool->free_indices[pool->free_count++] = index;
+```
 
-Pool capacity and probe budget are independent settings. Select the probe
-budget from latency and occupancy measurements; do not claim constant
-practical latency for a scan through a million slots. High occupancy can
-make bounded searches fail often even with some spare capacity.
+Returning locks in any order is supported: put records the exact returned
+index, and the next get reuses the most recently returned slot. No scan,
+compaction, linked-list nodes, or dynamic vector growth is involved.
+Get failure means the pool was empty while its mutex was held; it is not
+a search-budget failure. It does not wait for another object to put a lock.
 
-For ordinary code that must search more widely, expose a separately named
-slow operation with a finite full-pool search. It must not be a hidden
-fallback in the bounded operation. If a workload requires every timed get
-to succeed, reserve its maximum simultaneous lock set before entering that
-phase. Such a workload cannot rely solely on an opportunistic shared pool.
-Same-thread reserved sets can use a preallocated local index stack for
-constant-work get/put; cross-thread final returns need an explicit handoff
-contract before that reserved mode is supported.
+Initialize each pool mutex independently of the pool, for example with
+`PTHREAD_MUTEX_INITIALIZER` in a process-global control block. These mutexes
+must never be borrowed from their own pools and must outlive all operations
+on the slot arrays. Keep them available across repeated pool setup/teardown.
+
+The pool mutex protects only the free-index vector, count, and lease
+bookkeeping. Release it before acquiring any borrowed lock or calling any
+object cleanup, allocator, logger, or callback. Put follows the final
+borrowed-lock unlock; it does not unlock that lock on the caller's behalf.
+No operation needs to hold both pool mutexes simultaneously.
+
+Put can run on a different thread from get. Both threads use the same
+pool mutex and vector, so no thread registration, private return queue,
+or deferred-return allocation is needed.
 
 ## Proposed API boundary
 
@@ -143,28 +155,29 @@ Names are provisional; add declarations and implementation in
 `libkc3/lock_pool.h` and `libkc3/lock_pool.c`.
 
 ```c
-/* Setup/teardown: outside the timed path. */
+/* Setup/teardown: before and after pool users run. */
 bool lock_pools_init(const s_lock_pool_config *config);
-bool lock_pool_cursor_init(s_lock_pool_cursor *cursor);
 bool lock_pools_clean(void);
 
-/* Bounded operations; cursor belongs to the calling thread. */
-s_mutex  *mutex_pool_get(s_lock_pool_cursor *cursor);
-s_rwlock *rwlock_pool_get(s_lock_pool_cursor *cursor);
+/* O(1) bookkeeping; each operation may wait for its pool mutex. */
+s_mutex  *mutex_pool_get(void);
+s_rwlock *rwlock_pool_get(void);
 void mutex_pool_put(s_mutex **lock);
 void rwlock_pool_put(s_rwlock **lock);
 ```
 
-Configuration specifies the two capacities and probe limits. Get returns
+Configuration specifies the two capacities. Get returns
 an already initialized, unlocked lock. Put consumes a valid lease and
 sets its owning pointer to `NULL`; an already-null owning pointer can be
 a cleanup no-op. This does not make arbitrary aliased pointers safe to
 return twice.
 
 Initialization failure is reported before publishing the pool. Clean
-requires stopped users and no outstanding leases; report failure and keep
-storage alive if that precondition is not met. Do not wait indefinitely
-for borrowers in teardown.
+requires stopped users and `free_count == capacity` for each pool; report
+failure and keep storage alive if that precondition is not met. Do not wait
+indefinitely for borrowers in teardown. Destroy the native locks and free
+the arrays only after confirming quiescence. Leave the independent pool
+mutexes initialized for subsequent setup/teardown cycles.
 
 Initially retain existing native `mutex_init/clean` and `rwlock_init/clean`
 for unpooled stack/static locks and pool internals. Do not silently change
@@ -210,7 +223,9 @@ Object copy and move rules must be explicit:
 - A borrowed view keeps its owner's lock and never returns it.
 - Failure cleanup returns only the leases acquired by that constructor.
 
-Debug builds should record lease ownership and check lifecycle transitions.
+Debug builds should record lease ownership and check lifecycle transitions
+under the pool mutex. Reject duplicate returns before pushing an index;
+otherwise two objects could receive the same lock simultaneously.
 A generation counter stored only in the slot cannot detect a stale raw
 pointer after reuse. Strong stale-lease checks require the caller to retain
 the expected generation as well, through a debug lease record or a wider
@@ -225,9 +240,9 @@ bootstrap allocation path and native synchronization that cannot recurse
 through the pool, KC3 buffers, or memory-leak reporting. Partially completed
 initialization must destroy only the native locks it successfully created.
 
-Allocate, initialize, and touch pool storage during setup. Where the target
-needs memory locking or additional native-lock warmup, perform and verify
-it outside the timed path. Keep bootstrap/static infrastructure locks
+Allocate, initialize, and touch both the slot arrays and free-index vectors
+during setup. Perform any native-lock warmup there as well. Keep
+bootstrap/static infrastructure locks
 unpooled initially, including synchronization needed to initialize or
 destroy the pools themselves.
 
@@ -235,8 +250,9 @@ After startup, keep capacities fixed. Exhaustion is a recoverable
 constructor failure, never an instruction to allocate a lock or continue
 without protection. Size separate mutex/rwlock reserves from peak concurrent
 leases, including long-lived objects and short-lived construction bursts.
-Collect get failures, probe counts, and peak leases without introducing
-blocking telemetry into get/put; diagnostics and formatting run elsewhere.
+Collect get failures and peak leases with constant-work counters under the
+pool mutex; diagnostics and formatting run elsewhere. Measure time waiting
+for the pool mutex separately from time spent on stack bookkeeping.
 
 Destroy pools only after worker shutdown and all environment, symbol,
 buffer, counter, and diagnostic cleanup that can still use their locks.
@@ -247,7 +263,7 @@ state without a defined fork/exec or quiescence policy.
 
 ## Memory and compatibility
 
-Measured on the current OpenBSD amd64 build:
+Baseline measured on OpenBSD amd64 when this plan was drafted:
 
 | Type | Bytes |
 | --- | ---: |
@@ -258,8 +274,11 @@ Measured on the current OpenBSD amd64 build:
 | `s_rwlock` | 40 |
 
 One million slots of each kind require at least 56 MiB for these KC3 lock
-wrappers alone, using 1,048,576 as "one million". Add lease flags, pool
-metadata, alignment, cursors, and native pthread backing allocations.
+wrappers alone, using 1,048,576 as "one million". Using `u32` free indices
+adds 4 MiB per pool, giving 64 MiB for the wrappers and two index vectors.
+Validate that configured capacities fit the index type and that allocation
+size calculations cannot overflow. Add slot ownership metadata, lease
+checks, alignment, the two pool mutexes, and native pthread backing allocations.
 The small native type sizes here are not the total native allocation cost.
 Measure resident memory and initialization time for the configured pool
 sizes rather than extrapolating only from `sizeof`.
@@ -282,9 +301,10 @@ Keep the `HAVE_PTHREAD=0` build working without a hidden pthread dependency.
 1. **Inventory and baseline.** Classify every lock field as owned, borrowed,
    unused, or bootstrap/static. Trace constructor failure and final-release
    paths. Measure concurrent lease demand, current init/destroy costs,
-   structure sizes, and target atomic behavior.
-2. **Pool core.** Add separate slot arrays, explicit initialization,
-   per-thread cursors, bounded claim/return, and quiescent cleanup. Keep
+   structure sizes, and expected contention on the pool mutexes.
+2. **Pool core.** Add separate slot arrays, preallocated free-index vectors,
+   counts, independent pool mutexes, explicit initialization, push/pop,
+   and quiescent cleanup. Keep
    native wrapper behavior unchanged. Add source/build configuration entries
    and failure handling before migrating objects.
 3. **Existing pointer fields.** Migrate buffers, counters, and socket-close
@@ -301,7 +321,7 @@ Keep the `HAVE_PTHREAD=0` build working without a hidden pthread dependency.
    creation, and teardown. Review direct pthread fields such as the facts
    cursor mutex separately; do not bypass their existing synchronization.
 6. **Capacity and timing acceptance.** Set defaults from measurements,
-   document the bounded-get failure contract, and only then enable pools for
+   document empty-pool failures and mutex waiting, and only then enable pools for
    the migrated families by default.
 
 ## Verification and acceptance
@@ -309,12 +329,18 @@ Keep the `HAVE_PTHREAD=0` build working without a hidden pthread dependency.
 - Exercise empty, singleton, and full pools; repeated get/put; pointer
   clearing; initialization rollback; and cleanup with outstanding leases.
 - Under many threads, verify that each slot has at most one lease and that
-  cross-thread returns make it reusable. Force pauses between claim,
+  cross-thread returns make it reusable. Force pauses between pop,
   publication, final unlock, and put to expose lifecycle races.
-- Verify bounded-probe failure with free slots outside the searched range.
-  Count operations so no test accidentally accepts an unbounded retry.
+- Return slots in arbitrary order and check that each available index
+  occurs exactly once in the vector. Verify LIFO reuse, exact empty-pool
+  failure, duplicate-return rejection, and no stack overflow or underflow.
+- Count stack operations to verify constant-work bookkeeping at small and
+  large capacities. Hold a pool mutex in another thread to confirm that
+  waiting is handled without touching protected state or claiming a
+  nonblocking guarantee. Ensure borrowed locks are acquired only after
+  releasing the pool mutex.
 - Check that native init/destroy and allocator calls occur only during pool
-  setup/teardown, not in successful or failed timed get/put paths.
+  setup/teardown, not in successful or failed get/put paths.
 - Retain [rwlock_test.c](test/rwlock_test.c) coverage for recursive writers,
   writer-owned reads, multiple readers, writer handoff, and independent
   locks. Add reuse across different writer threads and paired read/write
@@ -324,14 +350,16 @@ Keep the `HAVE_PTHREAD=0` build working without a hidden pthread dependency.
   and shutdown. Invalid lease tests must fail before publishing a slot that
   another object can still use.
 - Benchmark get and put separately from lock acquisition, with pinned and
-  competing workers, low/high occupancy, and different capacities. Record
+  competing workers, low/high occupancy, and different capacities. Separate
+  pool-mutex waiting from critical-section time. Record
   p50/p99/p99.9/maximum observed latency, failure rate, and RSS. Report
   measured maxima as observations, not proofs of a hard deadline.
 - Run race and memory sanitizers where supported, plus existing object and
-  rwlock tests on threaded and non-threaded builds. Validate the real-time
-  claim separately for every supported target architecture/runtime.
+  rwlock tests on threaded and non-threaded builds. Verify the supported
+  platform behavior without promising a hard real-time deadline.
 
 The first milestone is complete when migrated objects retain stable lock
-pointers, all timed pool paths have bounded work and explicit failure,
+pointers, free-index push/pop takes constant work under a dedicated pool
+mutex, empty-pool failures are explicit,
 ownership tests show no premature reuse, and native lock behavior remains
 unchanged.
