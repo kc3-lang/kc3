@@ -158,6 +158,8 @@ HEADERS = \
 	"pframe.h" \
 	"plist.h" \
 	"pointer.h" \
+	"pool__mutex.h" \
+	"pool__rwlock.h" \
 	"pretty.h" \
 	"primehash.h" \
 	"pstruct.h" \
@@ -390,6 +392,8 @@ SOURCES = \
 	"pframe.c" \
 	"plist.c" \
 	"pointer.c" \
+	"pool__mutex.c" \
+	"pool__rwlock.c" \
 	"pretty.c" \
 	"primehash.c" \
 	"pstruct.c" \
@@ -736,6 +740,8 @@ LO_SOURCES = \
 	"pframe.c" \
 	"plist.c" \
 	"pointer.c" \
+	"pool__mutex.c" \
+	"pool__rwlock.c" \
 	"pretty.c" \
 	"primehash.c" \
 	"pstruct.c" \

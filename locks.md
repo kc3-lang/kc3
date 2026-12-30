@@ -1,11 +1,11 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Section 2.1 is complete.
+Status: implementation in progress. Sections 2.1 and 2.2 are complete.
 
 ## 1. TODO
 
 - [x] 1.1. [Add generic pool templates](#21-add-generic-pool-templates)
-- [ ] 1.2. [Add sed generation rules](#22-add-sed-generation-rules)
+- [x] 1.2. [Add sed generation rules](#22-add-sed-generation-rules)
 - [ ] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
 - [ ] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
 - [ ] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
@@ -92,6 +92,11 @@ signature. A plain `uw` pool can pass `NULL` callbacks. Only `_TYPE$` and
 `_NAME$` substitutions are needed to generate another specialization.
 
 ### 2.2. Add sed generation rules
+
+Implemented in [gen.mk](libkc3/gen.mk). `make gen` produces
+`pool__mutex.c`, `pool__mutex.h`, `pool__rwlock.c`, and `pool__rwlock.h`.
+Verified exact template substitutions, unchanged outputs on a second run,
+and regeneration dependencies on each template and `gen.mk`.
 
 Follow `SED_FACT`, `SED_UW`, and their rules in
 [gen.mk](libkc3/gen.mk). Add these four outputs to `GENERATED_FILES`

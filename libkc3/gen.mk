@@ -72,6 +72,8 @@ GENERATED_FILES = \
 	buf_parse_u64.c buf_parse_u64.h \
 	buf_parse_uw.c buf_parse_uw.h \
 	list_init.h \
+	pool__mutex.c pool__mutex.h \
+	pool__rwlock.c pool__rwlock.h \
 	set__fact.c set__fact.h \
 	set__uw.c set__uw.h \
 	set__tag.c set__tag.h \
@@ -592,6 +594,26 @@ uw.c: u.c.in gen.mk
 
 uw.h: u.h.in gen.mk
 	${SED_BITS_W} < u.h.in > uw.h
+
+SED_POOL_MUTEX = sed \
+	-e 's/_NAME[$$]/mutex/g' \
+	-e 's/_TYPE[$$]/s_mutex/g'
+
+pool__mutex.h: pool.h.in gen.mk
+	${SED_POOL_MUTEX} < pool.h.in > pool__mutex.h
+
+pool__mutex.c: pool.c.in gen.mk
+	${SED_POOL_MUTEX} < pool.c.in > pool__mutex.c
+
+SED_POOL_RWLOCK = sed \
+	-e 's/_NAME[$$]/rwlock/g' \
+	-e 's/_TYPE[$$]/s_rwlock/g'
+
+pool__rwlock.h: pool.h.in gen.mk
+	${SED_POOL_RWLOCK} < pool.h.in > pool__rwlock.h
+
+pool__rwlock.c: pool.c.in gen.mk
+	${SED_POOL_RWLOCK} < pool.c.in > pool__rwlock.c
 
 SED_FACT = sed \
 	-e 's/_NAME[$$]/fact/g' \

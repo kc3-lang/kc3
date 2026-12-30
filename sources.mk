@@ -317,6 +317,7 @@ KC3_C_SOURCES = \
 	"git/repository.h" \
 	"git/tag.c" \
 	"git/tag.h" \
+	"git/test/log.c" \
 	"gl/dmat3.h" \
 	"gl/dmat4.c" \
 	"gl/dmat4.h" \
@@ -786,6 +787,12 @@ KC3_C_SOURCES = \
 	"libkc3/plist.h" \
 	"libkc3/pointer.c" \
 	"libkc3/pointer.h" \
+	"libkc3/pool.c.in" \
+	"libkc3/pool.h.in" \
+	"libkc3/pool__mutex.c" \
+	"libkc3/pool__mutex.h" \
+	"libkc3/pool__rwlock.c" \
+	"libkc3/pool__rwlock.h" \
 	"libkc3/pretty.c" \
 	"libkc3/pretty.h" \
 	"libkc3/primehash.c" \
@@ -2584,6 +2591,7 @@ KC3_OTHER_SOURCES = \
 	"kc3.version" \
 	"libkc3/tag_init.rb" \
 	"license.h" \
+	"locks.md" \
 	"opt.md" \
 	"sources.mk" \
 	"sources.sh" \
@@ -2916,6 +2924,7 @@ KC3_DOC_SOURCES = \
 	"doc/3_Guides/3.5_Tutorial.fr.md" \
 	"doc/3_Guides/index.en.md" \
 	"doc/3_Guides/index.fr.md" \
+	"doc/audit.md" \
 	"doc/index.en.md" \
 	"doc/index.fr.md" \
 
