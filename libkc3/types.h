@@ -211,7 +211,7 @@ enum word_type {
   WORD_TYPE_LAST = 0,
   WORD_TYPE_U32 = 1,
   // other values map to number of elements
-} e_word_type
+} e_word_type;
 
 /* structs */
 typedef struct arg                     s_arg;

@@ -1,10 +1,10 @@
 # Lock pool implementation plan
 
-Status: implementation plan. The C changes below have not been made.
+Status: implementation in progress. Section 2.1 is complete.
 
 ## 1. TODO
 
-- [ ] 1.1. [Add generic pool templates](#21-add-generic-pool-templates)
+- [x] 1.1. [Add generic pool templates](#21-add-generic-pool-templates)
 - [ ] 1.2. [Add sed generation rules](#22-add-sed-generation-rules)
 - [ ] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
 - [ ] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
@@ -38,6 +38,11 @@ initializes/destroys values. Bookkeeping is O(1), but waiting for the pool
 mutex can block. Objects retain their lock pointer until final cleanup.
 
 ### 2.1. Add generic pool templates
+
+Implemented the API declarations in [pool.h.in](libkc3/pool.h.in) and
+the source scaffold in [pool.c.in](libkc3/pool.c.in). Sed-generated mutex,
+rwlock, and `uw` versions pass C11 syntax and API signature checks with
+`HAVE_PTHREAD=1` and `HAVE_PTHREAD=0`.
 
 Create `libkc3/pool.h.in` and `libkc3/pool.c.in`. Follow
 [set.h.in](libkc3/set.h.in), [set.c.in](libkc3/set.c.in), and
