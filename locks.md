@@ -2,42 +2,336 @@
 
 Status: implementation plan. The C changes below have not been made.
 
-## Part 1: TODO
+## 1. TODO
 
-- [ ] 1. [Add the lock pool API](#1-add-the-lock-pool-api)
-- [ ] 2. [Add lock arrays and free-index vectors](#2-add-lock-arrays-and-free-index-vectors)
-- [ ] 3. [Add pool mutex locking helpers](#3-add-pool-mutex-locking-helpers)
-- [ ] 4. [Implement pool initialization and rollback](#4-implement-pool-initialization-and-rollback)
-- [ ] 5. [Implement lock get and put](#5-implement-lock-get-and-put)
-- [ ] 6. [Implement pool cleanup](#6-implement-pool-cleanup)
-- [ ] 7. [Add pool build targets and tests](#7-add-pool-build-targets-and-tests)
-- [ ] 8. [Connect pool startup and shutdown](#8-connect-pool-startup-and-shutdown)
-- [ ] 9. [Use pooled locks in buffers, counters, and sockets](#9-use-pooled-locks-in-buffers-counters-and-sockets)
-- [ ] 10. [Replace embedded locks with pointers](#10-replace-embedded-locks-with-pointers)
-- [ ] 11. [Update tag constructors, copies, and moves](#11-update-tag-constructors-copies-and-moves)
-- [ ] 12. [Update marshalling and structure layouts](#12-update-marshalling-and-structure-layouts)
-- [ ] 13. [Add integration tests and verify builds](#13-add-integration-tests-and-verify-builds)
+- [ ] 1.1. [Add generic pool templates](#21-add-generic-pool-templates)
+- [ ] 1.2. [Add sed generation rules](#22-add-sed-generation-rules)
+- [ ] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
+- [ ] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
+- [ ] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
+- [ ] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
+- [ ] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
+- [ ] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
+- [ ] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
+- [ ] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
+- [ ] 1.11. [Use pooled locks in buffers, counters, and sockets](#211-use-pooled-locks-in-buffers-counters-and-sockets)
+- [ ] 1.12. [Replace embedded locks with pointers](#212-replace-embedded-locks-with-pointers)
+- [ ] 1.13. [Update tag constructors, copies, and moves](#213-update-tag-constructors-copies-and-moves)
+- [ ] 1.14. [Update marshalling and structure layouts](#214-update-marshalling-and-structure-layouts)
+- [ ] 1.15. [Add integration tests and verify builds](#215-add-integration-tests-and-verify-builds)
 
-## Part 2: Implementation details
+## 2. Implementation details
 
-The numbered sections below correspond to the TODO items above.
-Implement them in order. Complete the pool and its tests before changing
-object constructors. For each object family, change its fields,
-constructors, cleanup, copies, moves, and restore paths together.
+Each TODO item in section 1 links to its matching subsection in section 2.
+Implement the generic templates and tests first, then migrate lock owners
+one family at a time, including their failure and restore paths.
 
-Implement two process-global pools: one for `s_mutex`, one for `s_rwlock`.
-Each has a fixed array of locks, a vector of free indices, and its own
-native mutex protecting that vector. Get pops an index; put pushes it.
-Objects retain the returned lock pointer until final cleanup.
+Generate typed pools from `libkc3/pool.h.in` and `libkc3/pool.c.in` using
+sed substitutions for `_TYPE$` and `_NAME$`. Mutex and rwlock pools are
+the first two specializations; the templates also support other types.
+Each generated pool has a fixed slot array, a vector of free indices,
+and one dedicated mutex protecting that vector in threaded builds.
 
-Get/put perform O(1) bookkeeping without allocation or native lock
-initialization. They can wait for the pool mutex; they are not hard
-real-time operations. Existing `mutex_lock` and `rwlock_*` operations keep
-their current behavior.
+Get pops an index and returns the address of the stored value. Put pushes
+the index and clears the owning pointer. Neither operation allocates or
+initializes/destroys values. Bookkeeping is O(1), but waiting for the pool
+mutex can block. Objects retain their lock pointer until final cleanup.
 
-### 1. Add the lock pool API
+### 2.1. Add generic pool templates
 
-Add the configuration typedef and structure to [types.h](libkc3/types.h):
+Create `libkc3/pool.h.in` and `libkc3/pool.c.in`. Follow
+[set.h.in](libkc3/set.h.in), [set.c.in](libkc3/set.c.in), and
+[skiplist_node.h.in](libkc3/skiplist_node.h.in) for placeholder spelling,
+generated-file comments, include guards, and symbol names.
+
+| Placeholder | Meaning | Mutex substitution | Rwlock substitution |
+| --- | --- | --- | --- |
+| `_TYPE$` | Complete C type stored in each slot | `s_mutex` | `s_rwlock` |
+| `_NAME$` | Identifier used in generated filenames and symbols | `mutex` | `rwlock` |
+
+Use `_TYPE$` for the value and pointer types, not `s__NAME$`: a pool of
+`uw`, for example, has `_TYPE$ = uw` and `_NAME$ = uw`. Include `types.h`
+and `_NAME$.h` so the value type is defined. Additional types supply a
+matching header; use a typedef when the type needs a complex declarator.
+
+Put this API in `pool.h.in`:
+
+```c
+/* Gen from pool.h.in NAME=_NAME$ TYPE=_TYPE$ */
+#ifndef LIBKC3_POOL___NAME$_H
+#define LIBKC3_POOL___NAME$_H
+
+#include "types.h"
+#include "_NAME$.h"
+
+bool pool_init___NAME$ (uw capacity,
+                       bool (*init)(_TYPE$ *),
+                       void (*clean)(_TYPE$ *));
+bool pool_can_clean___NAME$ (void);
+bool pool_clean___NAME$ (void);
+_TYPE$ * pool_get___NAME$ (void);
+void pool_put___NAME$ (_TYPE$ **value);
+
+#endif /* LIBKC3_POOL___NAME$_H */
+```
+
+In `pool.c.in`, use the corresponding generated-file comment and
+`#include "pool___NAME$.h"`. For mutexes these become `pool__mutex.h`,
+`pool_get__mutex`, and the other `pool_*__mutex` functions. Each generated
+specialization owns one process-global pool.
+
+Pass optional typed initialization and cleanup callbacks at setup. They
+run only during setup, rollback, and teardown. The template must not
+assume that `_TYPE$` has lock fields or that `_NAME$_init` has a particular
+signature. A plain `uw` pool can pass `NULL` callbacks. Only `_TYPE$` and
+`_NAME$` substitutions are needed to generate another specialization.
+
+### 2.2. Add sed generation rules
+
+Follow `SED_FACT`, `SED_UW`, and their rules in
+[gen.mk](libkc3/gen.mk). Add these four outputs to `GENERATED_FILES`
+before the existing `gen: ${GENERATED_FILES}` target. For example, append
+this block immediately after the existing variable assignment:
+
+```make
+GENERATED_FILES += \
+	pool__mutex.c pool__mutex.h \
+	pool__rwlock.c pool__rwlock.h
+
+SED_POOL_MUTEX = sed \
+	-e 's/_NAME[$$]/mutex/g' \
+	-e 's/_TYPE[$$]/s_mutex/g'
+
+SED_POOL_RWLOCK = sed \
+	-e 's/_NAME[$$]/rwlock/g' \
+	-e 's/_TYPE[$$]/s_rwlock/g'
+
+pool__mutex.h: pool.h.in gen.mk
+	${SED_POOL_MUTEX} < pool.h.in > pool__mutex.h
+
+pool__mutex.c: pool.c.in gen.mk
+	${SED_POOL_MUTEX} < pool.c.in > pool__mutex.c
+
+pool__rwlock.h: pool.h.in gen.mk
+	${SED_POOL_RWLOCK} < pool.h.in > pool__rwlock.h
+
+pool__rwlock.c: pool.c.in gen.mk
+	${SED_POOL_RWLOCK} < pool.c.in > pool__rwlock.c
+```
+
+Keep the literal placeholders `_TYPE$` and `_NAME$` in the `.in` files.
+In a make recipe, `[$$]` becomes `[$]` before sed runs; this matches the
+literal dollar sign. A direct shell command uses `[$]` instead:
+
+```sh
+sed -e 's/_NAME[$]/mutex/g' -e 's/_TYPE[$]/s_mutex/g' \
+  libkc3/pool.h.in > libkc3/pool__mutex.h
+```
+
+Use the existing generation entry point for normal development:
+
+```sh
+make gen
+```
+
+The root [Makefile](Makefile) delegates this to `make -C libkc3 gen`.
+Both generated files depend on their `.in` template and `gen.mk`, just
+like the existing set rules. Edit templates and sed expressions, then
+regenerate the outputs. Do not maintain a separate handwritten pool
+implementation for each type.
+
+### 2.3. Add typed slots and free-index vectors
+
+Put the private representation in `pool.c.in`:
+
+```c
+typedef struct pool_slot___NAME$ {
+  _TYPE$ value;                 /* First member: pointer converts to slot. */
+  u32 index;
+  bool leased;
+} s_pool_slot___NAME$;
+
+typedef struct pool___NAME$ {
+#if HAVE_PTHREAD
+  pthread_mutex_t mutex;        /* Dedicated pool guard, never leased. */
+#endif
+  s_pool_slot___NAME$ *slot;
+  u32 *free_indices;
+  uw capacity;
+  uw free_count;
+  bool ready;
+  bool (*init)(_TYPE$ *);
+  void (*clean)(_TYPE$ *);
+} s_pool___NAME$;
+
+static s_pool___NAME$ g_pool___NAME$ = {
+#if HAVE_PTHREAD
+  .mutex = PTHREAD_MUTEX_INITIALIZER,
+#endif
+  .ready = false
+};
+```
+
+`slot` and `free_indices` are separate fixed arrays. `free_count` is the
+stack length; only `free_indices[0 .. free_count - 1]` is active. The
+immutable index identifies a slot without searching. The generated put
+function identifies the pool belonging to that specialization.
+
+Never move an initialized slot array. Never assign or zero an entire
+initialized pool control block: it contains the pool mutex. Put the
+`HAVE_PTHREAD` condition around synchronization only, so the generic pool
+also works without threads. Keep actual lock adapters conditional.
+
+### 2.4. Add pool mutex helpers
+
+Add static helpers in `pool.c.in`. Each generated C file gets its own
+private copies. Avoid [assert.h](libkc3/assert.h) here: its diagnostics
+can use KC3 buffers and recursively enter the pools.
+
+```c
+static void pool_require (bool condition)
+{
+  if (! condition)
+    abort();
+}
+
+static void pool_lock (s_pool___NAME$ *pool)
+{
+#if HAVE_PTHREAD
+  pool_require(pthread_mutex_lock(&pool->mutex) == 0);
+#else
+  (void) pool;
+#endif
+}
+
+static void pool_unlock (s_pool___NAME$ *pool)
+{
+#if HAVE_PTHREAD
+  pool_require(pthread_mutex_unlock(&pool->mutex) == 0);
+#else
+  (void) pool;
+#endif
+}
+```
+
+Include `<stdlib.h>` and use `calloc/free` directly for pool storage.
+KC3 `alloc` can enter memory-leak tracking, which itself uses locks and
+buffers. Never run value callbacks or allocation while holding the pool
+mutex. Get and put use the guard only for the vector and lease state.
+
+### 2.5. Implement pool initialization and rollback
+
+Implement `pool_init___NAME$` in `pool.c.in`:
+
+1. Acquire and release the pool guard during setup, before any get/put
+   call. If already ready, compare capacity and callback pointers under
+   the guard: an identical configuration succeeds; a different one fails.
+2. Reject capacity above `UINT32_MAX` and allocation-size overflow against
+   `SIZE_MAX`. Capacity zero is valid and needs no arrays.
+3. Allocate zeroed slots and a free-index vector into local variables.
+   Do not publish them into `g_pool___NAME$` yet.
+4. Initialize values at their final addresses, outside the pool guard:
+
+```c
+if (init && ! init(&slots[i].value))
+  goto fail;
+initialized++;
+slots[i].index = (u32) i;
+free_indices[i] = (u32) i;
+```
+
+5. After every value succeeds, publish the arrays, capacity, callbacks,
+   and `free_count = capacity`, then mark the pool ready.
+6. On failure, invoke `clean` for completed values in reverse order when
+   the callback is non-null, free the arrays, and return `false`. The
+   failing initializer must release its own partially created resources.
+
+First initialization and teardown require stopped users and serialized
+lifecycle calls. Repeated initialization can check an existing pool while
+leases exist, but cannot race teardown. No allocation, initialization
+callback, or resizing is permitted in get/put.
+
+### 2.6. Implement pool get and put
+
+Implement the algorithm once in `pool.c.in`:
+
+```c
+_TYPE$ * pool_get___NAME$ (void)
+{
+  s_pool___NAME$ *pool = &g_pool___NAME$;
+  _TYPE$ *result = NULL;
+  u32 index;
+
+  pool_lock(pool);
+  if (pool->ready && pool->free_count) {
+    index = pool->free_indices[--pool->free_count];
+    pool_require(index < pool->capacity);
+    pool_require(! pool->slot[index].leased);
+    pool->slot[index].leased = true;
+    result = &pool->slot[index].value;
+  }
+  pool_unlock(pool);
+  return result;
+}
+
+void pool_put___NAME$ (_TYPE$ **value)
+{
+  s_pool___NAME$ *pool = &g_pool___NAME$;
+  s_pool_slot___NAME$ *slot;
+
+  pool_require(value != NULL);
+  if (! *value)
+    return;
+  /* Precondition: *value is a live lease from this specialization. */
+  slot = (s_pool_slot___NAME$ *) *value;
+  pool_lock(pool);
+  pool_require(pool->ready);
+  pool_require(slot->index < pool->capacity);
+  pool_require(slot == &pool->slot[slot->index]);
+  pool_require(slot->leased);
+  pool_require(pool->free_count < pool->capacity);
+  *value = NULL;
+  slot->leased = false;
+  pool->free_indices[pool->free_count++] = slot->index;
+  pool_unlock(pool);
+}
+```
+
+Get returns `NULL` for an uninitialized or empty pool. Put of an
+already-null owning pointer is a no-op. A non-null put requires a pointer
+returned by this exact specialization. The lease checks do not validate
+foreign pointers or detect stale aliases after reuse.
+
+Put retains the value's initialized storage and does not reset or clean
+it. Callers must finish all use before returning it and establish the
+state required for reuse. For locks, finish the last unlock and exclude
+all owners, readers, and waiters before put. Never reset a lock to hide
+outstanding ownership.
+
+### 2.7. Implement pool cleanup
+
+Implement both observers/cleanup operations in `pool.c.in`:
+
+1. `pool_can_clean___NAME$` checks under the guard whether the pool is
+   uninitialized or has `free_count == capacity`. It is only a snapshot;
+   callers must stop users before relying on it for teardown.
+2. `pool_clean___NAME$` performs the same check itself. Return `false`
+   without changes if leases remain; return `true` if already clean.
+3. Mark the pool unavailable, release the guard, and run the saved
+   cleanup callback once per value, if supplied.
+4. Free both arrays and clear their pointers, capacities, counts, and
+   callback pointers. Keep the dedicated pool mutex initialized.
+5. Return `true`, allowing a later initialization cycle.
+
+Cleanup callbacks must complete successfully or terminate on an invariant
+failure. They must not leave live resources in freed storage. Use the
+same callback contract during initialization rollback.
+
+### 2.8. Add mutex and rwlock pool adapters
+
+Keep `libkc3/lock_pool.h` and `libkc3/lock_pool.c` as the lock-specific
+adapter and lifecycle coordinator. All slot/vector code lives in the
+`.in` templates. Add `s_lock_pool_config` to [types.h](libkc3/types.h):
 
 ```c
 typedef struct lock_pool_config s_lock_pool_config;
@@ -48,8 +342,8 @@ struct lock_pool_config {
 };
 ```
 
-Create `libkc3/lock_pool.h`, including `types.h`, with these declarations
-inside `#if HAVE_PTHREAD`:
+Retain this application-facing API under `#if HAVE_PTHREAD`, so object
+migration uses the same get/put calls throughout this plan:
 
 ```c
 bool      lock_pools_init (const s_lock_pool_config *config);
@@ -60,270 +354,108 @@ s_rwlock * rwlock_pool_get (void);
 void      rwlock_pool_put (s_rwlock **rwlock);
 ```
 
-Implement these contracts:
-
-- `init(NULL)` selects one default configuration defined in
-  `lock_pool.c`. Explicit configurations support small test pools.
-- Repeating init with the same capacities succeeds without rebuilding
-  the pools. Different capacities fail while pools are initialized.
-- Get returns `NULL` when the pool is uninitialized or empty.
-- Put consumes an owned pooled pointer and sets it to `NULL`.
-  `put(&null_pointer)` does nothing; a null pointer-to-pointer is an error.
-- Clean returns `false` if either pool has outstanding leases. It leaves
-  both pools intact in that case.
-- First initialization and clean run with users stopped and lifecycle
-  calls serialized by the caller. Repeated init checks existing capacities
-  under the pool guards and can succeed while objects hold leases.
-  Get and put support concurrent callers. Cleanup cannot race any call.
-
-Keep `mutex_init/clean/new/delete` and `rwlock_init/clean/new/delete` for
-explicitly unpooled locks. Do not make delete guess a pointer's allocator.
-
-### 2. Add lock arrays and free-index vectors
-
-Create `libkc3/lock_pool.c`. Keep these types private to that file and
-inside `#if HAVE_PTHREAD`:
-
-```c
-typedef struct mutex_pool_slot {
-  s_mutex lock;                 /* First member: pointer converts to slot. */
-  u32 index;
-  bool leased;
-} s_mutex_pool_slot;
-
-typedef struct rwlock_pool_slot {
-  s_rwlock lock;
-  u32 index;
-  bool leased;
-} s_rwlock_pool_slot;
-
-typedef struct mutex_pool {
-  pthread_mutex_t mutex;        /* Protects the pool, never leased. */
-  s_mutex_pool_slot *slot;
-  u32 *free_indices;
-  uw capacity;
-  uw free_count;
-  bool ready;
-} s_mutex_pool;
-
-typedef struct rwlock_pool {
-  pthread_mutex_t mutex;
-  s_rwlock_pool_slot *slot;
-  u32 *free_indices;
-  uw capacity;
-  uw free_count;
-  bool ready;
-} s_rwlock_pool;
-
-static s_mutex_pool g_mutex_pool = {
-  .mutex = PTHREAD_MUTEX_INITIALIZER
-};
-static s_rwlock_pool g_rwlock_pool = {
-  .mutex = PTHREAD_MUTEX_INITIALIZER
-};
-```
-
-`slot` and `free_indices` are separate fixed arrays. `free_count` is the
-stack length, so only `free_indices[0 .. free_count - 1]` is active.
-The immutable index identifies a slot without searching. The typed put
-function identifies which of the two global pools owns it.
-
-Never assign or zero an entire initialized pool control block: it contains
-the pool mutex. Never move a slot array after native locks are initialized.
-
-### 3. Add pool mutex locking helpers
-
-[assert.h](libkc3/assert.h) can call KC3 error buffers. Do not use that
-assertion path while holding a pool mutex or bootstrapping the pools.
-Use direct checks for pool invariants and native guard failures:
-
-```c
-static void pool_require (bool condition)
-{
-  if (! condition)
-    abort();
-}
-
-static void pool_lock (pthread_mutex_t *mutex)
-{
-  pool_require(pthread_mutex_lock(mutex) == 0);
-}
-
-static void pool_unlock (pthread_mutex_t *mutex)
-{
-  pool_require(pthread_mutex_unlock(mutex) == 0);
-}
-```
-
-Include `<stdlib.h>` for `abort`, `calloc`, and `free`. Pool allocation
-uses the native allocator directly: KC3 `alloc` can enter memory-leak
-tracking, which itself uses locks and buffers.
-
-### 4. Implement pool initialization and rollback
-
-Implement private setup helpers for the two slot types, called by
-`lock_pools_init`:
-
-1. Resolve the configuration and handle the already-initialized case.
-   Acquire and release each pool guard separately during setup so its
-   first-use initialization happens before any get/put call.
-2. Reject capacities greater than `UINT32_MAX`. Check every allocation
-   multiplication against `SIZE_MAX`. Capacity zero is an empty pool and
-   requires no allocation.
-3. Allocate zeroed slot arrays and free-index vectors into local variables.
-   Do not publish pointers into the global control blocks yet.
-4. Initialize each native lock at its final address. Fill its index and
-   the corresponding vector entry. Track successful native initializations
-   separately for rollback.
-5. After both pools succeed, publish their array pointers and capacities,
-   set `free_count = capacity`, then set both `ready` flags. No get/put
-   callers run during this setup.
-6. On failure, destroy only successfully initialized native locks, free
-   the local arrays, and return `false`. Neither pool becomes available.
-
-The initialization loops contain these operations:
-
-```c
-/* Mutex slot i, in a zeroed allocation. */
-if (pthread_mutex_init(&mutex_slots[i].lock.mutex, NULL))
-  goto fail;
-mutex_initialized++;
-mutex_slots[i].lock.ready = true;
-mutex_slots[i].index = (u32) i;
-mutex_indices[i] = (u32) i;
-
-/* Rwlock slot i, in a separate zeroed allocation. */
-if (pthread_rwlock_init(&rwlock_slots[i].lock.rwlock, NULL))
-  goto fail;
-rwlock_initialized++;
-rwlock_slots[i].lock.ready = true;
-rwlock_slots[i].lock.self = &rwlock_slots[i].lock;
-rwlock_slots[i].index = (u32) i;
-rwlock_indices[i] = (u32) i;
-```
-
-Do not call the current `mutex_init` here: it logs and aborts on native
-initialization failure. The direct calls above allow setup to return
-`false` before an environment exists. Preserve the wrapper initialization
-performed by [mutex.c](libkc3/mutex.c) and [rwlock.c](libkc3/rwlock.c),
-including `ready`, zero recursion count, and `self`.
-
-### 5. Implement lock get and put
-
-Implement the mutex operations as follows:
+Include the generated `pool__mutex.h` and `pool__rwlock.h` in
+`lock_pool.c`. The get/put adapters only delegate:
 
 ```c
 s_mutex * mutex_pool_get (void)
 {
-  s_mutex_pool *pool = &g_mutex_pool;
-  s_mutex *result = NULL;
-  u32 index;
-
-  pool_lock(&pool->mutex);
-  if (pool->ready && pool->free_count) {
-    index = pool->free_indices[--pool->free_count];
-    pool_require(index < pool->capacity);
-    pool_require(! pool->slot[index].leased);
-    pool->slot[index].leased = true;
-    result = &pool->slot[index].lock;
-  }
-  pool_unlock(&pool->mutex);
-  return result;
+  return pool_get__mutex();
 }
 
 void mutex_pool_put (s_mutex **mutex)
 {
-  s_mutex_pool *pool = &g_mutex_pool;
-  s_mutex_pool_slot *slot;
-
-  pool_require(mutex != NULL);
-  if (! *mutex)
-    return;
-  /* Precondition: *mutex is a live lease from mutex_pool_get(). */
-  slot = (s_mutex_pool_slot *) *mutex;
-  pool_lock(&pool->mutex);
-  pool_require(pool->ready);
-  pool_require(slot->index < pool->capacity);
-  pool_require(slot == &pool->slot[slot->index]);
-  pool_require(slot->leased);
-  pool_require(pool->free_count < pool->capacity);
-  *mutex = NULL;
-  slot->leased = false;
-  pool->free_indices[pool->free_count++] = slot->index;
-  pool_unlock(&pool->mutex);
+  pool_put__mutex(mutex);
 }
 ```
 
-Implement `rwlock_pool_get/put` with the same operations on
-`g_rwlock_pool` and `s_rwlock_pool_slot`. Do not call `rwlock_init`,
-`rwlock_clean`, or the rwlock owner-metadata mutex from these functions.
+Do the same for rwlocks. Supply typed setup callbacks to the generated
+initializers; preserve the current wrapper fields:
 
-Keep actual lock acquisition outside these functions. The caller must
-finish the last unlock and exclude all remaining users and waiters before
-put. Do not reset a lock to hide outstanding ownership. A lease belongs
-to the object's lifetime, not to one lock/unlock interval.
+```c
+static bool mutex_pool_value_init (s_mutex *value)
+{
+  if (pthread_mutex_init(&value->mutex, NULL))
+    return false;
+  value->ready = true;
+  return true;
+}
 
-The checks detect a duplicate return while the slot is still free. They
-do not make foreign pointers valid or detect an old alias after the slot
-has been leased again. Callers must return only the owning pointer.
+static bool rwlock_pool_value_init (s_rwlock *value)
+{
+  if (pthread_rwlock_init(&value->rwlock, NULL))
+    return false;
+  value->count = 0;
+  value->ready = true;
+  value->self = value;
+  return true;
+}
+```
 
-### 6. Implement pool cleanup
+The template provides zeroed storage before these callbacks. Cleanup
+callbacks call the corresponding native destroy operation and clear
+`ready`; abort on native destroy failure. Do not call the current
+`mutex_init` for setup: it logs and aborts on initialization failure,
+whereas pool setup must return failure before an environment exists.
 
-In `lock_pools_clean`:
+In `lock_pools_init`, resolve `NULL` to one default configuration, then
+call `pool_init__mutex` and `pool_init__rwlock` with their capacities and
+callbacks. If the second fails, clean the newly initialized first pool.
+Handle repeated setup before creating either pool: matching configuration
+succeeds unchanged; a different one fails. Do not destroy an existing
+pool during a failed repeated setup. First setup has no concurrent users.
 
-1. With users stopped, check each pool under its own mutex. If either
-   initialized pool has `free_count != capacity`, return `false` without
-   changing either pool.
-2. Mark both pools unavailable. Release each guard before native lock
-   destruction or freeing arrays; never hold both guards together.
-3. Destroy each initialized native lock. Treat native destroy failure as
-   a programming error through `pool_require`; do not free a lock whose
-   destruction failed. Use the same rule for initialization rollback.
-4. Free the slot arrays and vectors. Clear their pointers, capacities,
-   and counts. Keep both statically initialized pool mutexes alive.
-5. Return `true`. Calling clean on already-clean pools also succeeds.
+In `lock_pools_clean`, with users stopped, check both generated
+`pool_can_clean` functions before cleaning either pool. If either fails,
+return `false` with both pools intact. Otherwise clean both pools. No
+operation holds two pool mutexes at once.
 
-This gives a complete init/get/put/clean/init cycle without copying or
-reinitializing the two pool guards.
+Keep native `mutex_init/clean/new/delete` and `rwlock_init/clean/new/delete`
+for explicitly unpooled objects. Preserve recursive rwlock behavior in
+[rwlock.c](libkc3/rwlock.c). No value callback runs in get/put.
 
-### 7. Add pool build targets and tests
+### 2.9. Add generation and pool tests
 
-Run `./update_sources` from `libkc3/` to regenerate `sources.mk` and
-`sources.sh`, then regenerate the configured build dependencies using the
-existing configure options. Add `lock_pool.h` to the public umbrella
-header [kc3.h](libkc3/kc3.h).
+Run `make gen`, then run `./update_sources` from `libkc3/` to regenerate
+`sources.mk` and `sources.sh`. Include the generated `.c` and `.h` outputs
+in the build; the `.in` files are inputs, not translation units.
+Regenerate configured dependencies with the existing configure options,
+and include `lock_pool.h` from [kc3.h](libkc3/kc3.h).
 
-Add `test/lock_pool/main.c` and a small Makefile in that directory. Add
-release/debug targets to [test/Makefile](test/Makefile). Keep this runner
+Add `test/lock_pool/main.c` and a Makefile in that directory, with
+release/debug targets from [test/Makefile](test/Makefile). Keep the runner
 independent of `kc3_init`: the normal [test main](test/libkc3_test.c)
-initializes an environment before running tests, so it cannot destroy or
-exhaust the production pools safely. Keep the extra `main` outside
-`test/*.c`, which `test/update_sources` collects into the normal runner.
+already owns pooled runtime objects. Keep the extra `main` outside
+`test/*.c`, which the normal source-list generator collects.
 
-Implement these tests using capacities 0, 1, and 3:
+Test generation as well as runtime behavior:
 
-- Acquire all slots: each pointer is distinct; the next get is `NULL`.
-- Return the middle slot: its owning pointer becomes `NULL`; the next get
-  returns that exact address.
-- Return all three in a chosen order: subsequent gets follow LIFO order.
-- Return an already-null owner: pool contents do not change.
-- Clean with one live lease: clean fails and both pools remain usable.
-- Return all leases, clean, and initialize again.
-- Repeat init with the same configuration while a lease exists; it must
-  preserve that lease. Reject a different configuration without changes.
-- In a separate test process, return an alias after its lease has already
-  been put and before reuse; verify rejection before a second stack push.
-- Inject allocation/native-init failure at each setup stage through
-  test-build wrappers; verify complete rollback and successful retry.
-- Return a lease from another thread and repeatedly contend on both
-  pools. Track live pointers in the test to detect simultaneous reuse.
-- Reuse a rwlock across writer threads. Check recursive writes,
-  writer-owned reads, and balanced unlocks using the cases already in
-  [rwlock_test.c](test/rwlock_test.c).
-- Count allocator and native init/destroy calls through test wrappers:
-  successful and empty get/put operations must add zero calls.
+- Generate and compile both lock specializations. No `_TYPE$` or `_NAME$`
+  token may remain in an output, including guards, includes, or comments.
+- Generate a third specialization with `_TYPE$ = uw` and `_NAME$ = uw`
+  into the test build directory using the same two templates. Compile it
+  against `uw.h` and exercise it with null callbacks. This checks that
+  the templates do not assume lock fields or native lock initialization.
+- Generate all outputs twice and compare them. Changing either template
+  or its sed expressions must rebuild the affected outputs through
+  `make gen`; an unchanged second run must not change their contents.
+- Exercise capacities 0, 1, and 3: distinct live pointers, exact exhaustion,
+  LIFO reuse, return in arbitrary order, and clearing the owning pointer.
+- Clean with an outstanding lease: cleanup fails without invalidating
+  values. Return all leases, clean, and initialize again.
+- Repeat setup with identical capacity/callbacks while a lease exists;
+  preserve it. Reject changed configuration without modifying the pool.
+- Inject allocation and callback failure; verify rollback cleans only
+  completed values and that setup can subsequently succeed.
+- Count callbacks and allocations: get/put must add zero calls, including
+  empty get and null-owner put.
+- Return from another thread and contend on both lock pools; ensure no
+  pointer is leased twice concurrently.
+- Reject a duplicate return before reuse in an isolated test process.
+- Retain [rwlock_test.c](test/rwlock_test.c) coverage for recursive writers,
+  writer-owned reads, and reuse by another writer thread.
 
-### 8. Connect pool startup and shutdown
+### 2.10. Connect pool startup and shutdown
 
 In [env.c](libkc3/env.c), call `lock_pools_init(NULL)` at the beginning
 of `env_init`, before `memleak_init`, `stacktrace_new`, symbol setup, or
@@ -346,7 +478,7 @@ lease; do not free the pool anyway.
 Keep `g_memleak_mutex`, `g_counters_mutex`, `g_rwlock_owner_mutex`, and
 the temporary stack rwlock in [memleak.c](libkc3/memleak.c) unpooled.
 
-### 9. Use pooled locks in buffers, counters, and sockets
+### 2.11. Use pooled locks in buffers, counters, and sockets
 
 Make these replacements with matching failure cleanup in the same patch:
 
@@ -384,7 +516,7 @@ Also fix unchecked `buf_init` calls in `buf.c` before continuing: an empty
 rwlock pool makes these fail. Propagate the existing function's error
 result and release any source-buffer lock held by that path.
 
-### 10. Replace embedded locks with pointers
+### 2.12. Replace embedded locks with pointers
 
 Apply the following mechanical changes to each active field:
 
@@ -440,7 +572,7 @@ Leave the unused `s_array.mutex`, TODO list/cow mutex fields, and the raw
 `s_facts_cursor` pthread mutex outside this migration. They are separate
 from replacing currently active `s_mutex`/`s_rwlock` ownership.
 
-### 11. Update tag constructors, copies, and moves
+### 2.13. Update tag constructors, copies, and moves
 
 Change `s_tag.ref_count_mutex` to `s_mutex *` in `types.h`. Update
 [tag.c](libkc3/tag.c), [tag_init.rb](libkc3/tag_init.rb), and all tag
@@ -473,14 +605,14 @@ dest->ref_count_mutex = src->ref_count_mutex;
 5. Regenerate through the existing `libkc3/gen.mk` rule:
 
 ```sh
-make -C libkc3 tag_init.c tag_init.h list_init.c list_init.h
+make gen
 ```
 
 Review all four outputs: the generator also writes list initializers.
 Add a failure test for exhausted mutex capacity during heap-tag creation
 and a move test proving that only the destination returns the lease.
 
-### 12. Update marshalling and structure layouts
+### 2.14. Update marshalling and structure layouts
 
 After the per-family changes, search [marshall_read.c](libkc3/marshall_read.c)
 for remaining `mutex_init`, `mutex_new`, and `rwlock_init` calls. Each
@@ -503,12 +635,13 @@ metadata and any dump-format layout/version checks affected by the new
 sizes. Add round-trip restore tests for migrated types and rollback tests
 that exhaust either pool during restoration.
 
-### 13. Add integration tests and verify builds
+### 2.15. Add integration tests and verify builds
 
 After regenerating source lists and configured dependencies, build and run
 the new standalone pool tests, then the existing core tests:
 
 ```sh
+make gen
 make -C libkc3 build debug
 make -C test build debug
 make -C test test_libkc3 test_libkc3_debug
@@ -519,7 +652,8 @@ copies, shared references, tag moves, borrowed buffers, environment
 startup failure, and repeated runtime startup/shutdown. Each case must
 return its owned leases exactly once. Keep the existing rwlock behavior
 tests passing. Build the new code and migrated call sites with
-`HAVE_PTHREAD=0` as well; guard pool declarations and calls consistently.
+`HAVE_PTHREAD=0` as well. Test the generated `uw` pool in that build;
+keep mutex/rwlock adapters and their callers conditional on threads.
 
 Search migrated files for remaining address-of lock operations and native
 new/delete calls. Inspect each remaining match against its owner; static
@@ -528,9 +662,9 @@ and stack locks deliberately remain unpooled.
 Record actual memory using the implemented layouts:
 
 ```c
-mutex_capacity * (sizeof(s_mutex_pool_slot) + sizeof(u32)) +
-rwlock_capacity * (sizeof(s_rwlock_pool_slot) + sizeof(u32)) +
-sizeof(s_mutex_pool) + sizeof(s_rwlock_pool)
+mutex_capacity * (sizeof(s_pool_slot__mutex) + sizeof(u32)) +
+rwlock_capacity * (sizeof(s_pool_slot__rwlock) + sizeof(u32)) +
+sizeof(s_pool__mutex) + sizeof(s_pool__rwlock)
 ```
 
 That expression counts the pool arrays and control blocks. Measure native
