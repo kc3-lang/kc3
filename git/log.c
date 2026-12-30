@@ -85,13 +85,11 @@ struct log_result_cache_entry {
   dev_t device;
   ino_t inode;
   git_oid start_oid;
-  git_oid result_oid;
+  p_list result;
   u64 hash;
   u32 bucket_next;
   u32 lru_previous;
   u32 lru_next;
-  u32 free_next;
-  bool has_result;
 };
 
 struct log_commit_graph_entry {
@@ -131,7 +129,6 @@ static s_log_result_cache_entry
   g_log_result_cache[LOG_RESULT_CACHE_MAX] = {0};
 static u32 g_log_result_cache_bucket[LOG_RESULT_CACHE_BUCKET_COUNT] = {0};
 static u32 g_log_result_cache_count = 0;
-static u32 g_log_result_cache_free = 0;
 static u32 g_log_result_cache_lru_first = 0;
 static u32 g_log_result_cache_lru_last = 0;
 static pthread_mutex_t g_log_result_cache_mutex =
@@ -185,9 +182,10 @@ static bool     log_result_cache_get
                       dev_t device, ino_t inode,
                       const git_oid *start_oid,
                       const char *path, uw path_size,
-                      bool *has_result, git_oid *result_oid);
+                      p_list *dest);
 static bool     log_result_cache_prepare
                      (git_repository *repo, const char *revision,
+                      const git_oid *commit_oid,
                       git_buf *objects_path,
                       dev_t *device, ino_t *inode,
                       git_oid *start_oid);
@@ -196,12 +194,7 @@ static void     log_result_cache_put
                       dev_t device, ino_t inode,
                       const git_oid *start_oid,
                       const char *path, uw path_size,
-                      const git_oid *result_oid);
-static void     log_result_cache_remove
-                     (const char *objects_path,
-                      dev_t device, ino_t inode,
-                      const git_oid *start_oid,
-                      const char *path, uw path_size);
+                      p_list result);
 static p_list * log_push_commit (p_list *log_tail,
                                  git_commit *commit);
 static int      log_push_rev (s_git_log_state *s,
@@ -233,6 +226,7 @@ p_list * kc3_git_log (git_repository **repo,
                       p_list *dest)
 {
   git_commit *commit = NULL;
+  bool commit_by_oid;
   git_object *commit_object = NULL;
   const s_log_commit_graph *graph = NULL;
   s_log_commit_graph_cache_entry *graph_cache_entry = NULL;
@@ -240,12 +234,9 @@ p_list * kc3_git_log (git_repository **repo,
   bool graph_entry_valid;
   bool graph_valid = false;
   bool result_cache_eligible = false;
-  bool result_cache_has_result = false;
   dev_t result_cache_device = 0;
   ino_t result_cache_inode = 0;
   git_buf result_cache_objects_path = GIT_BUF_INIT;
-  git_oid result_cache_result_oid = {0};
-  bool result_cache_result_oid_valid = false;
   git_oid result_cache_start_oid = {0};
   git_odb *odb = NULL;
   git_oid parent_oid = {0};
@@ -286,66 +277,12 @@ p_list * kc3_git_log (git_repository **repo,
     *dest = NULL;
     return dest;
   }
-  if (! path->size &&
-      branch_name->size == GIT_OID_HEXSZ &&
-      ! git_oid_fromstrn(&oid, branch_name->ptr.p_pchar,
-                         branch_name->size)) {
-    if (opt.skip > 0) {
-      *dest = NULL;
-      return dest;
-    }
-    if (git_commit_lookup(&commit, s.repo, &oid)) {
-      err_puts("kc3_git_log: git_commit_lookup");
-      return NULL;
-    }
-    parents = git_commit_parentcount(commit);
-    if (parents < opt.min_parents ||
-        (opt.max_parents > 0 && parents > opt.max_parents)) {
-      git_commit_free(commit);
-      *dest = NULL;
-      return dest;
-    }
-    tail = &tmp;
-    if (! log_push_commit(tail, commit)) {
-      err_puts("kc3_git_log: log_push_commit");
-      git_commit_free(commit);
-      return NULL;
-    }
-    git_commit_free(commit);
-    *dest = tmp;
-    return dest;
-  }
-  if (! path->size && ! opt.skip && opt.limit == 1) {
-    git_object *object = NULL;
-    if (git_revparse_single(&object, s.repo,
-                            branch_name->ptr.p_pchar)) {
-      err_write_1("kc3_git_log: branch not found: ");
-      err_inspect_str(branch_name);
-      err_write_1("\n");
-      return NULL;
-    }
-    if (git_object_peel(&commit_object, object, GIT_OBJECT_COMMIT)) {
-      err_puts("kc3_git_log: git_object_peel");
-      git_object_free(object);
-      return NULL;
-    }
-    git_object_free(object);
-    commit = (git_commit *) commit_object;
-    parents = git_commit_parentcount(commit);
-    if (parents < opt.min_parents ||
-        (opt.max_parents > 0 && parents > opt.max_parents)) {
-      git_commit_free(commit);
-      *dest = NULL;
-      return dest;
-    }
-    tail = &tmp;
-    if (! log_push_commit(tail, commit)) {
-      err_puts("kc3_git_log: log_push_commit");
-      git_commit_free(commit);
-      return NULL;
-    }
-    git_commit_free(commit);
-    *dest = tmp;
+  commit_by_oid = ! path->size &&
+    branch_name->size == GIT_OID_HEXSZ &&
+    ! git_oid_fromstrn(&oid, branch_name->ptr.p_pchar,
+                       branch_name->size);
+  if (commit_by_oid && opt.skip > 0) {
+    *dest = NULL;
     return dest;
   }
   if (path->size) {
@@ -355,9 +292,10 @@ p_list * kc3_git_log (git_repository **repo,
     }
     memcpy(path_pchar, path->ptr.p_pchar, path->size);
   }
-  if (path->size && ! opt.skip && opt.limit == 1 &&
+  /* Every repo show page uses skip = 0, limit = 1, including roots. */
+  if (! opt.skip && opt.limit == 1 &&
       log_result_cache_prepare
-        (s.repo, branch_name->ptr.p_pchar,
+        (s.repo, branch_name->ptr.p_pchar, commit_by_oid ? &oid : NULL,
          &result_cache_objects_path,
          &result_cache_device, &result_cache_inode,
          &result_cache_start_oid)) {
@@ -366,35 +304,74 @@ p_list * kc3_git_log (git_repository **repo,
           (result_cache_objects_path.ptr,
            result_cache_device, result_cache_inode,
            &result_cache_start_oid,
-           path->ptr.p_pchar, path->size,
-           &result_cache_has_result, &result_cache_result_oid)) {
-      if (! result_cache_has_result) {
-        git_buf_dispose(&result_cache_objects_path);
-        *dest = NULL;
-        return dest;
-      }
-      if (! git_commit_lookup(&commit, s.repo,
-                              &result_cache_result_oid)) {
-        tail = &tmp;
-        if (! log_push_commit(tail, commit)) {
-          err_puts("kc3_git_log: log_push_commit");
-          git_commit_free(commit);
-          git_buf_dispose(&result_cache_objects_path);
-          return NULL;
-        }
-        git_commit_free(commit);
-        git_buf_dispose(&result_cache_objects_path);
-        *dest = tmp;
-        return dest;
-      }
-      git_error_clear();
-      commit = NULL;
-      log_result_cache_remove
-        (result_cache_objects_path.ptr,
-         result_cache_device, result_cache_inode,
-         &result_cache_start_oid,
-         path->ptr.p_pchar, path->size);
+           path_pchar, path->size, &tmp)) {
+      git_buf_dispose(&result_cache_objects_path);
+      *dest = tmp;
+      return dest;
     }
+  }
+  if (commit_by_oid) {
+    if (git_commit_lookup(&commit, s.repo, &oid)) {
+      err_puts("kc3_git_log: git_commit_lookup");
+      goto ko;
+    }
+    parents = git_commit_parentcount(commit);
+    if (parents < opt.min_parents ||
+        (opt.max_parents > 0 && parents > opt.max_parents)) {
+      git_commit_free(commit);
+      commit = NULL;
+      goto done;
+    }
+    tail = &tmp;
+    if (! log_push_commit(tail, commit)) {
+      err_puts("kc3_git_log: log_push_commit");
+      goto ko;
+    }
+    git_commit_free(commit);
+    commit = NULL;
+    goto done;
+  }
+  if (! path->size && ! opt.skip && opt.limit == 1) {
+    git_object *object = NULL;
+    if (result_cache_eligible) {
+      if (git_commit_lookup(&commit, s.repo,
+                            &result_cache_start_oid)) {
+        err_puts("kc3_git_log: git_commit_lookup");
+        goto ko;
+      }
+    }
+    else {
+      if (git_revparse_single(&object, s.repo,
+                              branch_name->ptr.p_pchar)) {
+        err_write_1("kc3_git_log: branch not found: ");
+        err_inspect_str(branch_name);
+        err_write_1("\n");
+        goto ko;
+      }
+      if (git_object_peel(&commit_object, object, GIT_OBJECT_COMMIT)) {
+        err_puts("kc3_git_log: git_object_peel");
+        git_object_free(object);
+        goto ko;
+      }
+      git_object_free(object);
+      commit = (git_commit *) commit_object;
+      commit_object = NULL;
+    }
+    parents = git_commit_parentcount(commit);
+    if (parents < opt.min_parents ||
+        (opt.max_parents > 0 && parents > opt.max_parents)) {
+      git_commit_free(commit);
+      commit = NULL;
+      goto done;
+    }
+    tail = &tmp;
+    if (! log_push_commit(tail, commit)) {
+      err_puts("kc3_git_log: log_push_commit");
+      goto ko;
+    }
+    git_commit_free(commit);
+    commit = NULL;
+    goto done;
   }
   if (path->size && git_repository_odb(&odb, s.repo)) {
     err_puts("kc3_git_log: git_repository_odb");
@@ -543,10 +520,6 @@ p_list * kc3_git_log (git_repository **repo,
       tree_object = NULL;
     }
     printed++;
-    if (result_cache_eligible) {
-      git_oid_cpy(&result_cache_result_oid, &oid);
-      result_cache_result_oid_valid = true;
-    }
     if (! commit && git_commit_lookup(&commit, s.repo, &oid)) {
       err_puts("kc3_git_log: git_commit_lookup");
       goto ko;
@@ -560,15 +533,16 @@ p_list * kc3_git_log (git_repository **repo,
     if (printed >= opt.limit)
       break;
   }
+ done:
   git_odb_object_free(tree_object_next);
   if (result_cache_eligible &&
-      (revwalk_result == GIT_ITEROVER || printed >= opt.limit))
+      (! path->size || revwalk_result == GIT_ITEROVER ||
+       printed >= opt.limit))
     log_result_cache_put
       (result_cache_objects_path.ptr,
        result_cache_device, result_cache_inode,
        &result_cache_start_oid,
-       path->ptr.p_pchar, path->size,
-       result_cache_result_oid_valid ? &result_cache_result_oid : NULL);
+       path_pchar, path->size, tmp);
   log_graph_cache_release(graph_cache_entry);
   git_odb_free(odb);
   git_revwalk_free(s.walker);
@@ -1197,29 +1171,17 @@ static void log_result_cache_bucket_remove_locked (u32 token)
   }
 }
 
-static void log_result_cache_entry_remove_locked (u32 token)
-{
-  s_log_result_cache_entry *entry = g_log_result_cache + token - 1;
-  log_result_cache_bucket_remove_locked(token);
-  log_result_cache_lru_remove_locked(token);
-  free(entry->key);
-  memset(entry, 0, sizeof(*entry));
-  entry->free_next = g_log_result_cache_free;
-  g_log_result_cache_free = token;
-}
-
 static bool log_result_cache_get
                      (const char *objects_path,
                       dev_t device, ino_t inode,
                       const git_oid *start_oid,
                       const char *path, uw path_size,
-                      bool *has_result, git_oid *result_oid)
+                      p_list *dest)
 {
   u64 hash;
   uw objects_path_size;
   u32 token;
-  if (! objects_path || ! start_oid || ! path || ! path_size ||
-      ! has_result || ! result_oid)
+  if (! objects_path || ! start_oid || ! path || ! dest)
     return false;
   objects_path_size = strlen(objects_path);
   hash = log_result_cache_hash
@@ -1232,10 +1194,12 @@ static bool log_result_cache_get
   if (token) {
     s_log_result_cache_entry *entry =
       g_log_result_cache + token - 1;
-    *has_result = entry->has_result;
-    if (entry->has_result)
-      git_oid_cpy(result_oid, &entry->result_oid);
-    log_result_cache_lru_touch_locked(token);
+    /* Copy while locked: eviction must not free a value being copied.
+       Callers may decorate or destroy their copy independently. */
+    if (plist_init_copy(dest, &entry->result))
+      log_result_cache_lru_touch_locked(token);
+    else
+      token = 0;
   }
   log_result_cache_unlock();
   return token != 0;
@@ -1243,6 +1207,7 @@ static bool log_result_cache_get
 
 static bool log_result_cache_prepare
                      (git_repository *repo, const char *revision,
+                      const git_oid *commit_oid,
                       git_buf *objects_path,
                       dev_t *device, ino_t *inode,
                       git_oid *start_oid)
@@ -1252,11 +1217,20 @@ static bool log_result_cache_prepare
   bool result = false;
   struct stat st;
   if (! repo || ! revision || ! objects_path || ! device || ! inode ||
-      ! start_oid || git_repository_is_shallow(repo) ||
-      git_revparse_single(&object, repo, revision) ||
-      git_object_peel(&commit_object, object, GIT_OBJECT_COMMIT) ||
-      git_repository_item_path(objects_path, repo,
-                               GIT_REPOSITORY_ITEM_OBJECTS) ||
+      ! start_oid || git_repository_is_shallow(repo))
+    goto clean;
+  /* Full-hash root queries address commits directly, without ref lookup
+     or peeling annotated tag objects. Preserve that existing behavior. */
+  if (commit_oid) {
+    if (git_object_lookup(&commit_object, repo, commit_oid,
+                           GIT_OBJECT_COMMIT))
+      goto clean;
+  }
+  else if (git_revparse_single(&object, repo, revision) ||
+           git_object_peel(&commit_object, object, GIT_OBJECT_COMMIT))
+    goto clean;
+  if (git_repository_item_path(objects_path, repo,
+                                GIT_REPOSITORY_ITEM_OBJECTS) ||
       ! objects_path->ptr || stat(objects_path->ptr, &st))
     goto clean;
   git_oid_cpy(start_oid, git_object_id(commit_object));
@@ -1278,15 +1252,16 @@ static void log_result_cache_put
                       dev_t device, ino_t inode,
                       const git_oid *start_oid,
                       const char *path, uw path_size,
-                      const git_oid *result_oid)
+                      p_list result)
 {
   s_log_result_cache_entry *entry;
   u64 hash;
   char *key;
   uw key_size;
   uw objects_path_size;
+  p_list result_copy = NULL;
   u32 token;
-  if (! objects_path || ! start_oid || ! path || ! path_size)
+  if (! objects_path || ! *objects_path || ! start_oid || ! path)
     return;
   objects_path_size = strlen(objects_path);
   if (objects_path_size > UW_MAX - path_size)
@@ -1294,6 +1269,10 @@ static void log_result_cache_put
   key_size = objects_path_size + path_size;
   if (! (key = malloc(key_size)))
     return;
+  if (! plist_init_copy(&result_copy, &result)) {
+    free(key);
+    return;
+  }
   memcpy(key, objects_path, objects_path_size);
   memcpy(key + objects_path_size, path, path_size);
   hash = log_result_cache_hash
@@ -1304,21 +1283,14 @@ static void log_result_cache_put
     (hash, objects_path, objects_path_size, device, inode,
      start_oid, path, path_size);
   if (token) {
-    entry = g_log_result_cache + token - 1;
-    entry->has_result = result_oid != NULL;
-    if (result_oid)
-      git_oid_cpy(&entry->result_oid, result_oid);
+    /* Another request may have populated this immutable key. */
     log_result_cache_lru_touch_locked(token);
     log_result_cache_unlock();
     free(key);
+    list_delete_all(result_copy);
     return;
   }
-  if (g_log_result_cache_free) {
-    token = g_log_result_cache_free;
-    entry = g_log_result_cache + token - 1;
-    g_log_result_cache_free = entry->free_next;
-  }
-  else if (g_log_result_cache_count < LOG_RESULT_CACHE_MAX) {
+  if (g_log_result_cache_count < LOG_RESULT_CACHE_MAX) {
     token = ++g_log_result_cache_count;
     entry = g_log_result_cache + token - 1;
   }
@@ -1328,6 +1300,7 @@ static void log_result_cache_put
     log_result_cache_bucket_remove_locked(token);
     log_result_cache_lru_remove_locked(token);
     free(entry->key);
+    list_delete_all(entry->result);
   }
   memset(entry, 0, sizeof(*entry));
   entry->key = key;
@@ -1336,38 +1309,12 @@ static void log_result_cache_put
   entry->device = device;
   entry->inode = inode;
   git_oid_cpy(&entry->start_oid, start_oid);
-  entry->has_result = result_oid != NULL;
-  if (result_oid)
-    git_oid_cpy(&entry->result_oid, result_oid);
+  entry->result = result_copy;
   entry->hash = hash;
   entry->bucket_next = g_log_result_cache_bucket
     [hash % LOG_RESULT_CACHE_BUCKET_COUNT];
   g_log_result_cache_bucket[hash % LOG_RESULT_CACHE_BUCKET_COUNT] = token;
   log_result_cache_lru_append_locked(token);
-  log_result_cache_unlock();
-}
-
-static void log_result_cache_remove
-                     (const char *objects_path,
-                      dev_t device, ino_t inode,
-                      const git_oid *start_oid,
-                      const char *path, uw path_size)
-{
-  u64 hash;
-  uw objects_path_size;
-  u32 token;
-  if (! objects_path || ! start_oid || ! path || ! path_size)
-    return;
-  objects_path_size = strlen(objects_path);
-  hash = log_result_cache_hash
-    (objects_path, objects_path_size, device, inode,
-     start_oid, path, path_size);
-  log_result_cache_lock();
-  token = log_result_cache_find_locked
-    (hash, objects_path, objects_path_size, device, inode,
-     start_oid, path, path_size);
-  if (token)
-    log_result_cache_entry_remove_locked(token);
   log_result_cache_unlock();
 }
 
@@ -1377,6 +1324,7 @@ static void log_result_cache_clean (void)
   log_result_cache_lock();
   while (i < g_log_result_cache_count) {
     free(g_log_result_cache[i].key);
+    list_delete_all(g_log_result_cache[i].result);
     i++;
   }
   memset(g_log_result_cache, 0,
@@ -1384,7 +1332,6 @@ static void log_result_cache_clean (void)
   memset(g_log_result_cache_bucket, 0,
          sizeof(g_log_result_cache_bucket));
   g_log_result_cache_count = 0;
-  g_log_result_cache_free = 0;
   g_log_result_cache_lru_first = 0;
   g_log_result_cache_lru_last = 0;
   log_result_cache_unlock();

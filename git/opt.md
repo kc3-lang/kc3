@@ -110,21 +110,38 @@ it must not make a valid Git request fail.
 
 Implementation status: complete.
 
-`git/log.c` now caches the dominant nonempty-path query with `skip = 0` and
-`limit = 1`. Single revision expressions, including named branches and tags,
+`git/log.c` caches queries with `skip = 0` and `limit = 1`, including the
+empty path used by repository home, tree-root, and commit pages. Single
+revision expressions, including named branches and tags,
 are resolved to a commit OID before lookup and traversal, so a moving ref
 naturally selects a new immutable key. Other query shapes retain the existing
 uncached traversal. Shallow repositories and traversals that end in an error
 are not cached.
 
 The cache has 1,048,576 hash buckets and space for 1,048,576 results. It uses
-LRU replacement, stores positive and negative results, and owns all key bytes.
-Its fixed demand-zero tables reserve 116 MiB of address space; pages become
-resident as entries and buckets are used. Allocated repository and path keys
-add memory in proportion to the number and length of cached queries.
+LRU replacement, stores complete positive and negative results, and owns all
+key bytes and result values. Hits copy the cached KC3 list, including its
+metadata maps and parent lists, so request-time decoration cannot change the
+cache. No request-local libgit2 objects are retained. The mutex protects
+lookup, copying, insertion, and eviction; history traversal runs outside it.
 
-A query keyed by a full commit OID and path is immutable. Cache the resulting
-commit OID for the common operation:
+On the current amd64 build, the fixed demand-zero tables reserve 100 MiB of
+address space (96 bytes per entry plus four bytes per bucket). Pages become
+resident as entries and buckets are used. Each positive result additionally
+allocates a 320-byte list node, twelve 144-byte tags for the six map keys and
+values, strings, and any merge-parent list. Repository and path key bytes
+are also allocated. Empty results allocate only the key.
+
+Sampling this repository's 6,496 commits gives about 2,154 bytes per positive
+result and a typical repository/path key of 67 bytes. At 1,048,576 populated
+positive entries that is approximately 2.27 GiB, **before allocator overhead**,
+per process, excluding the separate graph and ODB caches. This is an estimate,
+not an RSS measurement or a byte limit. Longer messages and merge-parent
+lists increase it; an additional average 1 KiB per result adds 1 GiB when
+full. Results are allocated on demand and released on eviction or shutdown.
+
+A query keyed by a full commit OID and path is immutable. Cache the complete
+result for the common operation:
 
 ```text
 last commit affecting path at revision
@@ -151,6 +168,14 @@ to reuse immutable entries while naturally moving to a new key after a push.
 - avoid caching transient errors;
 - ensure repository deletion or object pruning cannot leave unsafe pointers;
 - store OIDs and owned values, not request-local libgit2 objects.
+
+Author-account lookups, authorization, and URL decoration remain outside
+this cache. Other pagination options use the existing uncached behavior.
+
+Run `make -C git test` to check cache hits, branch and hash aliases, moving
+refs, empty results, independent metadata copies, shallow-repository bypass,
+concurrent access, and eviction at the configured one-million-entry limit.
+The capacity test uses mostly empty results to keep its memory use small.
 
 This cache is useful for users, browser reloads, and repeated indexing. It
 does not replace traversal protection because a scraper can request unique

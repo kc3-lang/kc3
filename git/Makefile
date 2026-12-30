@@ -43,6 +43,14 @@ install::
 		${DESTDIR}${prefix}/include/libkc3/git; done
 
 test:
+	@set -e; \
+	TEST_DIR=$$(mktemp -d /tmp/kc3-git-log.XXXXXXXXXX); \
+	trap 'rm -rf "$$TEST_DIR"' EXIT HUP INT TERM; \
+	${CC} ${CPPFLAGS} ${CFLAGS} -pthread test/log.c \
+	    -o "$$TEST_DIR/log_test" -L../libkc3 ${LIBS}; \
+	KC3_DIR="${SRC_TOP}/" \
+	    LD_LIBRARY_PATH=../libkc3:$$LD_LIBRARY_PATH \
+	    "$$TEST_DIR/log_test" "$$TEST_DIR"
 
 update_sources:
 	./update_sources
