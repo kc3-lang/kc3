@@ -207,7 +207,7 @@ typedef enum {
   TAG_IDENT        = 42, // \x2a
 } e_tag_type;
 
-enum word_type {
+typedef enum word_type {
   WORD_TYPE_LAST = 0,
   WORD_TYPE_U32 = 1,
   // other values map to number of elements
