@@ -31,10 +31,3 @@ typedef struct pool__rwlock {
   bool (*init)(s_rwlock *);
   void (*clean)(s_rwlock *);
 } s_pool__rwlock;
-
-static s_pool__rwlock g_pool__rwlock = {
-#if HAVE_PTHREAD
-  .mutex = PTHREAD_MUTEX_INITIALIZER,
-#endif
-  .ready = false
-};

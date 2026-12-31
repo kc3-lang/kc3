@@ -31,10 +31,3 @@ typedef struct pool___NAME$ {
   bool (*init)(_TYPE$ *);
   void (*clean)(_TYPE$ *);
 } s_pool___NAME$;
-
-static s_pool___NAME$ g_pool___NAME$ = {
-#if HAVE_PTHREAD
-  .mutex = PTHREAD_MUTEX_INITIALIZER,
-#endif
-  .ready = false
-};

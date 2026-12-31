@@ -154,9 +154,10 @@ implementation for each type.
 
 Implemented the private slot and pool structures in
 [pool.c.in](libkc3/pool.c.in) and regenerated both lock specializations.
-Representation probes verify first-member layout, alignment, zero initial
-state, and pool-mutex locking for mutex, rwlock, and `uw` specializations
-with `HAVE_PTHREAD=1` and `HAVE_PTHREAD=0`.
+Representation probes verify first-member layout and alignment for mutex,
+rwlock, and `uw` specializations with `HAVE_PTHREAD=1` and
+`HAVE_PTHREAD=0`. Define the process-global instance in section 2.5 with
+its first user, so this step compiles without unused-variable errors.
 
 Put the private representation in `pool.c.in`:
 
@@ -179,13 +180,6 @@ typedef struct pool___NAME$ {
   bool (*init)(_TYPE$ *);
   void (*clean)(_TYPE$ *);
 } s_pool___NAME$;
-
-static s_pool___NAME$ g_pool___NAME$ = {
-#if HAVE_PTHREAD
-  .mutex = PTHREAD_MUTEX_INITIALIZER,
-#endif
-  .ready = false
-};
 ```
 
 `slot` and `free_indices` are separate fixed arrays. `free_count` is the
@@ -236,6 +230,17 @@ buffers. Never run value callbacks or allocation while holding the pool
 mutex. Get and put use the guard only for the vector and lease state.
 
 ### 2.5. Implement pool initialization and rollback
+
+Define the process-global instance in `pool.c.in`:
+
+```c
+static s_pool___NAME$ g_pool___NAME$ = {
+#if HAVE_PTHREAD
+  .mutex = PTHREAD_MUTEX_INITIALIZER,
+#endif
+  .ready = false
+};
+```
 
 Implement `pool_init___NAME$` in `pool.c.in`:
 
