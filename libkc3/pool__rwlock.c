@@ -12,3 +12,29 @@
  */
 /* Gen from pool.c.in NAME=rwlock TYPE=s_rwlock */
 #include "pool__rwlock.h"
+
+typedef struct pool_slot__rwlock {
+  s_rwlock value;
+  u32 index;
+  bool leased;
+} s_pool_slot__rwlock;
+
+typedef struct pool__rwlock {
+#if HAVE_PTHREAD
+  pthread_mutex_t mutex;
+#endif
+  s_pool_slot__rwlock *slot;
+  u32 *free_indices;
+  uw capacity;
+  uw free_count;
+  bool ready;
+  bool (*init)(s_rwlock *);
+  void (*clean)(s_rwlock *);
+} s_pool__rwlock;
+
+static s_pool__rwlock g_pool__rwlock = {
+#if HAVE_PTHREAD
+  .mutex = PTHREAD_MUTEX_INITIALIZER,
+#endif
+  .ready = false
+};

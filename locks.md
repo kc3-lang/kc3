@@ -1,12 +1,12 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 and 2.2 are complete.
+Status: implementation in progress. Sections 2.1 through 2.3 are complete.
 
 ## 1. TODO
 
 - [x] 1.1. [Add generic pool templates](#21-add-generic-pool-templates)
 - [x] 1.2. [Add sed generation rules](#22-add-sed-generation-rules)
-- [ ] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
+- [x] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
 - [ ] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
 - [ ] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
 - [ ] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
@@ -152,18 +152,24 @@ implementation for each type.
 
 ### 2.3. Add typed slots and free-index vectors
 
+Implemented the private slot and pool structures in
+[pool.c.in](libkc3/pool.c.in) and regenerated both lock specializations.
+Representation probes verify first-member layout, alignment, zero initial
+state, and pool-mutex locking for mutex, rwlock, and `uw` specializations
+with `HAVE_PTHREAD=1` and `HAVE_PTHREAD=0`.
+
 Put the private representation in `pool.c.in`:
 
 ```c
 typedef struct pool_slot___NAME$ {
-  _TYPE$ value;                 /* First member: pointer converts to slot. */
+  _TYPE$ value;
   u32 index;
   bool leased;
 } s_pool_slot___NAME$;
 
 typedef struct pool___NAME$ {
 #if HAVE_PTHREAD
-  pthread_mutex_t mutex;        /* Dedicated pool guard, never leased. */
+  pthread_mutex_t mutex;
 #endif
   s_pool_slot___NAME$ *slot;
   u32 *free_indices;
@@ -292,7 +298,6 @@ void pool_put___NAME$ (_TYPE$ **value)
   pool_require(value != NULL);
   if (! *value)
     return;
-  /* Precondition: *value is a live lease from this specialization. */
   slot = (s_pool_slot___NAME$ *) *value;
   pool_lock(pool);
   pool_require(pool->ready);
@@ -528,22 +533,29 @@ result and release any source-buffer lock held by that path.
 
 ### 2.12. Replace embedded locks with pointers
 
-Apply the following mechanical changes to each active field:
+In `types.h`, replace each active `s_mutex mutex` field with a pointer:
 
 ```c
-/* types.h */
-s_mutex mutex;                  /* before */
-s_mutex *mutex;                 /* after */
+s_mutex *mutex;
+```
 
-/* Constructor: replace mutex_init(&object->mutex). */
+In constructors, replace `mutex_init(&object->mutex)` with:
+
+```c
 if (! (object->mutex = mutex_pool_get()))
   goto clean;
+```
 
-/* Access: remove address-of. */
+Remove address-of from lock access:
+
+```c
 mutex_lock(object->mutex);
 mutex_unlock(object->mutex);
+```
 
-/* Final cleanup: after the last unlock. */
+In final cleanup, after the last unlock:
+
+```c
 mutex_pool_put(&object->mutex);
 ```
 

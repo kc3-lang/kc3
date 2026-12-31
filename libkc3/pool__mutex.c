@@ -12,3 +12,29 @@
  */
 /* Gen from pool.c.in NAME=mutex TYPE=s_mutex */
 #include "pool__mutex.h"
+
+typedef struct pool_slot__mutex {
+  s_mutex value;
+  u32 index;
+  bool leased;
+} s_pool_slot__mutex;
+
+typedef struct pool__mutex {
+#if HAVE_PTHREAD
+  pthread_mutex_t mutex;
+#endif
+  s_pool_slot__mutex *slot;
+  u32 *free_indices;
+  uw capacity;
+  uw free_count;
+  bool ready;
+  bool (*init)(s_mutex *);
+  void (*clean)(s_mutex *);
+} s_pool__mutex;
+
+static s_pool__mutex g_pool__mutex = {
+#if HAVE_PTHREAD
+  .mutex = PTHREAD_MUTEX_INITIALIZER,
+#endif
+  .ready = false
+};
