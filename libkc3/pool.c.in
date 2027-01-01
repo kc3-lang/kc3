@@ -77,6 +77,25 @@ bool pool_can_clean___NAME$ (void)
   return result;
 }
 
+_TYPE$ * pool_get___NAME$ (void)
+{
+  s_pool___NAME$ *pool = &g_pool___NAME$;
+  _TYPE$ *result = NULL;
+  u32 index;
+
+  pool_lock(pool);
+  pool_require(pool->free_count <= pool->capacity);
+  if (pool->ready && pool->free_count) {
+    index = pool->free_indices[--pool->free_count];
+    pool_require(index < pool->capacity);
+    pool_require(! pool->slot[index].leased);
+    pool->slot[index].leased = true;
+    result = &pool->slot[index].value;
+  }
+  pool_unlock(pool);
+  return result;
+}
+
 bool
 pool_init___NAME$ (uw capacity,
                    bool (*init)(_TYPE$ *),
@@ -132,4 +151,25 @@ pool_init___NAME$ (uw capacity,
   free(free_indices);
   free(slots);
   return false;
+}
+
+void pool_put___NAME$ (_TYPE$ **value)
+{
+  s_pool___NAME$ *pool = &g_pool___NAME$;
+  s_pool_slot___NAME$ *slot;
+
+  pool_require(value != NULL);
+  if (! *value)
+    return;
+  slot = (s_pool_slot___NAME$ *) *value;
+  pool_lock(pool);
+  pool_require(pool->ready);
+  pool_require(slot->index < pool->capacity);
+  pool_require(slot == &pool->slot[slot->index]);
+  pool_require(slot->leased);
+  pool_require(pool->free_count < pool->capacity);
+  *value = NULL;
+  slot->leased = false;
+  pool->free_indices[pool->free_count++] = slot->index;
+  pool_unlock(pool);
 }

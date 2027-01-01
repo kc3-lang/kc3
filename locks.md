@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.5 are complete.
+Status: implementation in progress. Sections 2.1 through 2.6 are complete.
 
 ## 1. TODO
 
@@ -9,7 +9,7 @@ Status: implementation in progress. Sections 2.1 through 2.5 are complete.
 - [x] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
 - [x] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
 - [x] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
-- [ ] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
+- [x] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
 - [ ] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
 - [ ] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
 - [ ] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
@@ -302,6 +302,16 @@ callback, or resizing is permitted in get/put.
 
 ### 2.6. Implement pool get and put
 
+Implemented both operations in [pool.c.in](libkc3/pool.c.in) and
+regenerated both lock specializations. Release and debug library builds
+pass. Probes cover uninitialized and exhausted pools, capacities 0, 1,
+and 3, distinct leases, LIFO reuse, preserved values, cleared owning
+pointers, null-owner returns, and invariant failures including duplicate
+returns before reuse. They verify zero allocation and callback calls
+during get/put, returns from another thread, and six-thread contention.
+Mutex, rwlock, and `uw` specializations pass in release and debug modes
+with threads enabled and disabled; contention checks use threaded builds.
+
 Implement the algorithm once in `pool.c.in`:
 
 ```c
@@ -312,6 +322,7 @@ _TYPE$ * pool_get___NAME$ (void)
   u32 index;
 
   pool_lock(pool);
+  pool_require(pool->free_count <= pool->capacity);
   if (pool->ready && pool->free_count) {
     index = pool->free_indices[--pool->free_count];
     pool_require(index < pool->capacity);

@@ -77,6 +77,25 @@ bool pool_can_clean__mutex (void)
   return result;
 }
 
+s_mutex * pool_get__mutex (void)
+{
+  s_pool__mutex *pool = &g_pool__mutex;
+  s_mutex *result = NULL;
+  u32 index;
+
+  pool_lock(pool);
+  pool_require(pool->free_count <= pool->capacity);
+  if (pool->ready && pool->free_count) {
+    index = pool->free_indices[--pool->free_count];
+    pool_require(index < pool->capacity);
+    pool_require(! pool->slot[index].leased);
+    pool->slot[index].leased = true;
+    result = &pool->slot[index].value;
+  }
+  pool_unlock(pool);
+  return result;
+}
+
 bool
 pool_init__mutex (uw capacity,
                    bool (*init)(s_mutex *),
@@ -132,4 +151,25 @@ pool_init__mutex (uw capacity,
   free(free_indices);
   free(slots);
   return false;
+}
+
+void pool_put__mutex (s_mutex **value)
+{
+  s_pool__mutex *pool = &g_pool__mutex;
+  s_pool_slot__mutex *slot;
+
+  pool_require(value != NULL);
+  if (! *value)
+    return;
+  slot = (s_pool_slot__mutex *) *value;
+  pool_lock(pool);
+  pool_require(pool->ready);
+  pool_require(slot->index < pool->capacity);
+  pool_require(slot == &pool->slot[slot->index]);
+  pool_require(slot->leased);
+  pool_require(pool->free_count < pool->capacity);
+  *value = NULL;
+  slot->leased = false;
+  pool->free_indices[pool->free_count++] = slot->index;
+  pool_unlock(pool);
 }
