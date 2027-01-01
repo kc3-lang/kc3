@@ -59,6 +59,7 @@
 #include "file.h"
 #include "kc3_main.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "map.h"
 #include "marshall.h"
 #include "marshall_read.h"
@@ -302,6 +303,10 @@ void kc3_clean (s_env *env)
 {
   counter_delete_all();
   env_clean(env);
+#if HAVE_PTHREAD
+  if (! lock_pools_clean())
+    abort();
+#endif
 }
 
 void kc3_continue (void)

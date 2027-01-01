@@ -43,17 +43,21 @@ gen:
 
 build: gen
 	${MAKE} -C ${BUILD_TOP}/libkc3 build
-	${MAKE} -f ${POOL_SRC}/Makefile .build/lock_pool_test
+	${MAKE} -f ${POOL_SRC}/Makefile .build/lock_pool_test \
+	    .build/lock_pool_lifecycle
 
 debug: gen
 	${MAKE} -C ${BUILD_TOP}/libkc3 debug
-	${MAKE} -f ${POOL_SRC}/Makefile .build/lock_pool_test_debug
+	${MAKE} -f ${POOL_SRC}/Makefile .build/lock_pool_test_debug \
+	    .build/lock_pool_lifecycle_debug
 
 test: build
 	./.build/lock_pool_test
+	./.build/lock_pool_lifecycle
 
 test_debug: debug
 	./.build/lock_pool_test_debug
+	./.build/lock_pool_lifecycle_debug
 
 check: test test_debug test_nothread
 
@@ -92,6 +96,14 @@ ${POOL_OBJECTS_DEBUG}: ${POOL_GENERATED} ${POOL_HEADERS} ${POOL_SRC}/Makefile ..
 	${CC} ${CPPFLAGS_DEBUG} ${CFLAGS_DEBUG} ${POOL_INCLUDE} \
 	    ${POOL_SRC}/main.c ${POOL_SRC}/probe.c ${POOL_OBJECTS_DEBUG} \
 	    .build/lock_pool.debug.o ${POOL_LINK} -lkc3_debug -o ${@}
+
+.build/lock_pool_lifecycle: ${POOL_SRC}/lifecycle.c ${POOL_HEADERS} ${POOL_LIB}/kc3.h ${POOL_LIB}/env.h ${POOL_LIB}/env_fork.h ${BUILD_TOP}/libkc3/libkc3.${LIB_SUFFIX} ${POOL_SRC}/Makefile ../config.mk
+	${CC} ${CPPFLAGS} ${CFLAGS} ${POOL_INCLUDE} \
+	    ${POOL_SRC}/lifecycle.c ${POOL_LINK} -lkc3 -o ${@}
+
+.build/lock_pool_lifecycle_debug: ${POOL_SRC}/lifecycle.c ${POOL_HEADERS} ${POOL_LIB}/kc3.h ${POOL_LIB}/env.h ${POOL_LIB}/env_fork.h ${BUILD_TOP}/libkc3/libkc3_debug.${LIB_SUFFIX} ${POOL_SRC}/Makefile ../config.mk
+	${CC} ${CPPFLAGS_DEBUG} ${CFLAGS_DEBUG} ${POOL_INCLUDE} \
+	    ${POOL_SRC}/lifecycle.c ${POOL_LINK} -lkc3_debug -o ${@}
 
 clean::
 	rm -rf .build

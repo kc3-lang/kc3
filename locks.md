@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.9 are complete.
+Status: implementation in progress. Sections 2.1 through 2.10 are complete.
 
 ## 1. TODO
 
@@ -13,7 +13,7 @@ Status: implementation in progress. Sections 2.1 through 2.9 are complete.
 - [x] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
 - [x] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
 - [x] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
-- [ ] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
+- [x] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
 - [ ] 1.11. [Use pooled locks in buffers, counters, and sockets](#211-use-pooled-locks-in-buffers-counters-and-sockets)
 - [ ] 1.12. [Replace embedded locks with pointers](#212-replace-embedded-locks-with-pointers)
 - [ ] 1.13. [Update tag constructors, copies, and moves](#213-update-tag-constructors-copies-and-moves)
@@ -574,6 +574,14 @@ Test generation as well as runtime behavior:
 
 ### 2.10. Connect pool startup and shutdown
 
+Implemented initialization in `env_init` before any runtime setup.
+`kc3_clean` calls `lock_pools_clean` after counter and environment cleanup.
+
+[lifecycle.c](test/lock_pool/lifecycle.c) tests failed pool setup before
+environment mutation, nested environments, failed child initialization,
+worker environment cleanup, pool teardown by `kc3_clean`, repeated
+cleanup, and reinitialization after shutdown.
+
 In [env.c](libkc3/env.c), call `lock_pools_init(NULL)` at the beginning
 of `env_init`, before `memleak_init`, `stacktrace_new`, symbol setup, or
 buffer construction. Return `NULL` if setup fails. Keep the call under
@@ -585,12 +593,24 @@ Keep pools process-global across environment creation and cleanup.
 destroy the pools. An environment initialization failure must not tear
 down pools used by another environment.
 
-At final process shutdown, call `lock_pools_clean` after workers have
-stopped and after the last `kc3_clean`. Wire this into
-[ikc3_kc3s.c](ikc3/ikc3_kc3s.c), [kc3c.c](kc3c/kc3c.c), and the main
-test runner. Follow other `kc3_clean` call sites to add the same final
-cleanup where they own process shutdown. Treat `false` as an unreleased
-lease; do not free the pool anyway.
+In [kc3.c](libkc3/kc3.c), implement shutdown in this order:
+
+```c
+void kc3_clean (s_env *env)
+{
+  counter_delete_all();
+  env_clean(env);
+#if HAVE_PTHREAD
+  if (! lock_pools_clean())
+    abort();
+#endif
+}
+```
+
+Stop workers and return caller-owned leases before calling `kc3_clean`.
+Its counter and environment cleanup must return the remaining runtime
+leases before pool teardown. Abort if leases remain. Executables use
+their existing `kc3_clean` calls; no separate pool cleanup is needed.
 
 Keep `g_memleak_mutex`, `g_counters_mutex`, `g_rwlock_owner_mutex`, and
 the temporary stack rwlock in [memleak.c](libkc3/memleak.c) unpooled.

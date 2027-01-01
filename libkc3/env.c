@@ -74,6 +74,7 @@ const char *g_env_argv0_dir_default = "";
 #include "io.h"
 #include "kc3_main.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "map.h"
 #include "marshall.h"
 #include "marshall_read.h"
@@ -2171,6 +2172,10 @@ s_tag * env_ignore_errors (s_env *env, s_tag *src, s_tag *dest)
 s_env * env_init (s_env *env, int *argc, char ***argv)
 {
   s_str path;
+#if HAVE_PTHREAD
+  if (! lock_pools_init(NULL))
+    return NULL;
+#endif
   if (getenv("KC3_MEMLEAK"))
     memleak_init();
   if (! env)
