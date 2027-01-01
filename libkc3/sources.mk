@@ -139,6 +139,7 @@ HEADERS = \
 	"kc3_main.h" \
 	"list.h" \
 	"list_init.h" \
+	"lock_pool.h" \
 	"log.h" \
 	"map.h" \
 	"marshall.h" \
@@ -373,6 +374,7 @@ SOURCES = \
 	"license.c" \
 	"list.c" \
 	"list_init.c" \
+	"lock_pool.c" \
 	"log.c" \
 	"map.c" \
 	"marshall.c" \
@@ -721,6 +723,7 @@ LO_SOURCES = \
 	"license.c" \
 	"list.c" \
 	"list_init.c" \
+	"lock_pool.c" \
 	"log.c" \
 	"map.c" \
 	"marshall.c" \

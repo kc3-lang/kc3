@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.7 are complete.
+Status: implementation in progress. Sections 2.1 through 2.8 are complete.
 
 ## 1. TODO
 
@@ -11,7 +11,7 @@ Status: implementation in progress. Sections 2.1 through 2.7 are complete.
 - [x] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
 - [x] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
 - [x] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
-- [ ] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
+- [x] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
 - [ ] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
 - [ ] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
 - [ ] 1.11. [Use pooled locks in buffers, counters, and sockets](#211-use-pooled-locks-in-buffers-counters-and-sockets)
@@ -403,6 +403,19 @@ same callback contract during initialization rollback.
 
 ### 2.8. Add mutex and rwlock pool adapters
 
+Implemented [lock_pool.c](libkc3/lock_pool.c),
+[lock_pool.h](libkc3/lock_pool.h), and `s_lock_pool_config` in
+[types.h](libkc3/types.h). Registered the adapters in the source lists,
+regenerated configured dependencies with unchanged compiler settings, and
+included the API from [kc3.h](libkc3/kc3.h).
+
+Release and debug builds pass. Probes inject native initialization and
+destruction failures, verify rollback and retry, preserve live leases on
+repeated setup or rejected cleanup, and exercise zero-capacity pools.
+Library API checks cover defaults, recursive writers, writer-owned reads,
+and rwlock reuse by another thread. The adapter also compiles with
+`HAVE_PTHREAD=0` and introduces no pthread references in that mode.
+
 Keep `libkc3/lock_pool.h` and `libkc3/lock_pool.c` as the lock-specific
 adapter and lifecycle coordinator. All slot/vector code lives in the
 `.in` templates. Add `s_lock_pool_config` to [types.h](libkc3/types.h):
@@ -472,23 +485,36 @@ callbacks call the corresponding native destroy operation and clear
 `mutex_init` for setup: it logs and aborts on initialization failure,
 whereas pool setup must return failure before an environment exists.
 
-In `lock_pools_init`, resolve `NULL` to one default configuration, then
-call `pool_init__mutex` and `pool_init__rwlock` with their capacities and
+In `lock_pools_init`, resolve `NULL` to 65,536 mutexes and 65,536 rwlocks.
+An explicit `s_lock_pool_config` supplies different capacities. Keep the
+default configuration in `g_lock_pools_default_config` and copy the active
+configuration into `g_lock_pools_config` only after both pools succeed.
+Use `g_lock_pools_ready` to distinguish active and uninitialized state.
+Call `pool_init__mutex` and `pool_init__rwlock` with their capacities and
 callbacks. If the second fails, clean the newly initialized first pool.
 Handle repeated setup before creating either pool: matching configuration
 succeeds unchanged; a different one fails. Do not destroy an existing
 pool during a failed repeated setup. First setup has no concurrent users.
+Serialize coordinator initialization and cleanup calls. The coordinator
+owns the lifecycle of the generated mutex and rwlock specializations.
 
 In `lock_pools_clean`, with users stopped, check both generated
 `pool_can_clean` functions before cleaning either pool. If either fails,
-return `false` with both pools intact. Otherwise clean both pools. No
-operation holds two pool mutexes at once.
+return `false` with both pools intact. Otherwise clean the rwlock pool,
+then the mutex pool, and clear the active configuration and ready flag.
+Abort if cleanup fails after successful preflight: with users stopped,
+that indicates a violated lifecycle invariant. No operation holds two
+pool mutexes at once.
 
 Keep native `mutex_init/clean/new/delete` and `rwlock_init/clean/new/delete`
 for explicitly unpooled objects. Preserve recursive rwlock behavior in
 [rwlock.c](libkc3/rwlock.c). No value callback runs in get/put.
 
 ### 2.9. Add generation and pool tests
+
+Source registration, configured dependencies, and the `kc3.h` include
+were completed in section 2.8 so the adapters are already built and
+available through the library API.
 
 Run `make gen`, then run `./update_sources` from `libkc3/` to regenerate
 `sources.mk` and `sources.sh`. Include the generated `.c` and `.h` outputs

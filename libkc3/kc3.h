@@ -82,6 +82,7 @@
 #include "io.h"
 #include "kc3_main.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "map.h"
 #include "marshall.h"
 #include "marshall_read.h"

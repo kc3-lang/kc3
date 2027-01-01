@@ -262,6 +262,7 @@ typedef struct integer_fraction        s_integer_fraction;
 typedef struct list                    s_list;
 typedef struct fact_list               s_fact_list;
 typedef struct list                    s_list_map;
+typedef struct lock_pool_config        s_lock_pool_config;
 typedef struct log                     s_log;
 typedef struct log_hook                s_log_hook;
 typedef struct loop_context            s_loop_context;
@@ -455,6 +456,11 @@ struct ht_iterator {
   bool next;
   uw position;
   s_list *items;
+};
+
+struct lock_pool_config {
+  uw mutex_capacity;
+  uw rwlock_capacity;
 };
 
 struct map {
