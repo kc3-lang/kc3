@@ -77,6 +77,44 @@ bool pool_can_clean___NAME$ (void)
   return result;
 }
 
+bool pool_clean___NAME$ (void)
+{
+  uw capacity;
+  void (*clean)(_TYPE$ *);
+  u32 *free_indices;
+  s_pool___NAME$ *pool = &g_pool___NAME$;
+  s_pool_slot___NAME$ *slots;
+
+  pool_lock(pool);
+  pool_require(pool->free_count <= pool->capacity);
+  if (! pool->ready) {
+    pool_unlock(pool);
+    return true;
+  }
+  if (pool->free_count != pool->capacity) {
+    pool_unlock(pool);
+    return false;
+  }
+  capacity = pool->capacity;
+  clean = pool->clean;
+  free_indices = pool->free_indices;
+  slots = pool->slot;
+  pool->ready = false;
+  pool->slot = NULL;
+  pool->free_indices = NULL;
+  pool->capacity = 0;
+  pool->free_count = 0;
+  pool->init = NULL;
+  pool->clean = NULL;
+  pool_unlock(pool);
+  if (clean)
+    while (capacity)
+      clean(&slots[--capacity].value);
+  free(free_indices);
+  free(slots);
+  return true;
+}
+
 _TYPE$ * pool_get___NAME$ (void)
 {
   s_pool___NAME$ *pool = &g_pool___NAME$;

@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.6 are complete.
+Status: implementation in progress. Sections 2.1 through 2.7 are complete.
 
 ## 1. TODO
 
@@ -10,7 +10,7 @@ Status: implementation in progress. Sections 2.1 through 2.6 are complete.
 - [x] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
 - [x] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
 - [x] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
-- [ ] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
+- [x] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
 - [ ] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
 - [ ] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
 - [ ] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
@@ -369,6 +369,16 @@ outstanding ownership.
 
 ### 2.7. Implement pool cleanup
 
+Implemented `pool_clean___NAME$` in [pool.c.in](libkc3/pool.c.in) and
+regenerated both lock specializations. Release and debug library builds
+pass. Probes cover unchanged live leases after rejected cleanup, optional
+callbacks, exactly-once value cleanup, both storage frees, cleared pool
+state, callbacks outside the guard, repeated cleanup, and reinitialization
+after cleanup or failed setup. Mutex, rwlock, and `uw` specializations pass
+in release and debug modes with threads enabled and disabled. Separate
+checks exercise native mutex and rwlock initialization, locking, and
+destruction across repeated pool lifecycles.
+
 The `pool_can_clean___NAME$` observer was implemented in section 2.4.
 Implement `pool_clean___NAME$` in `pool.c.in` using the same guarded
 state check:
@@ -378,10 +388,13 @@ state check:
    callers must stop users before relying on it for teardown.
 2. `pool_clean___NAME$` performs the same check itself. Return `false`
    without changes if leases remain; return `true` if already clean.
-3. Mark the pool unavailable, release the guard, and run the saved
-   cleanup callback once per value, if supplied.
-4. Free both arrays and clear their pointers, capacities, counts, and
-   callback pointers. Keep the dedicated pool mutex initialized.
+3. Save both arrays, the capacity, and the cleanup callback in locals.
+   Under the guard, mark the pool unavailable and clear its array
+   pointers, capacity, free count, and callback pointers. Release the
+   guard before running callbacks or freeing storage.
+4. Run the saved cleanup callback once per value in reverse slot order,
+   if supplied, then free both saved arrays. Keep the dedicated pool
+   mutex initialized.
 5. Return `true`, allowing a later initialization cycle.
 
 Cleanup callbacks must complete successfully or terminate on an invariant

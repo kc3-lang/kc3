@@ -77,6 +77,44 @@ bool pool_can_clean__mutex (void)
   return result;
 }
 
+bool pool_clean__mutex (void)
+{
+  uw capacity;
+  void (*clean)(s_mutex *);
+  u32 *free_indices;
+  s_pool__mutex *pool = &g_pool__mutex;
+  s_pool_slot__mutex *slots;
+
+  pool_lock(pool);
+  pool_require(pool->free_count <= pool->capacity);
+  if (! pool->ready) {
+    pool_unlock(pool);
+    return true;
+  }
+  if (pool->free_count != pool->capacity) {
+    pool_unlock(pool);
+    return false;
+  }
+  capacity = pool->capacity;
+  clean = pool->clean;
+  free_indices = pool->free_indices;
+  slots = pool->slot;
+  pool->ready = false;
+  pool->slot = NULL;
+  pool->free_indices = NULL;
+  pool->capacity = 0;
+  pool->free_count = 0;
+  pool->init = NULL;
+  pool->clean = NULL;
+  pool_unlock(pool);
+  if (clean)
+    while (capacity)
+      clean(&slots[--capacity].value);
+  free(free_indices);
+  free(slots);
+  return true;
+}
+
 s_mutex * pool_get__mutex (void)
 {
   s_pool__mutex *pool = &g_pool__mutex;
