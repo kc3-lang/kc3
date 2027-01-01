@@ -1,13 +1,13 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.3 are complete.
+Status: implementation in progress. Sections 2.1 through 2.4 are complete.
 
 ## 1. TODO
 
 - [x] 1.1. [Add generic pool templates](#21-add-generic-pool-templates)
 - [x] 1.2. [Add sed generation rules](#22-add-sed-generation-rules)
 - [x] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
-- [ ] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
+- [x] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
 - [ ] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
 - [ ] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
 - [ ] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
@@ -156,7 +156,7 @@ Implemented the private slot and pool structures in
 [pool.c.in](libkc3/pool.c.in) and regenerated both lock specializations.
 Representation probes verify first-member layout and alignment for mutex,
 rwlock, and `uw` specializations with `HAVE_PTHREAD=1` and
-`HAVE_PTHREAD=0`. Define the process-global instance in section 2.5 with
+`HAVE_PTHREAD=0`. Define the process-global instance in section 2.4 with
 its first user, so this step compiles without unused-variable errors.
 
 Put the private representation in `pool.c.in`:
@@ -194,11 +194,28 @@ also works without threads. Keep actual lock adapters conditional.
 
 ### 2.4. Add pool mutex helpers
 
+Implemented the helpers and process-global instance in
+[pool.c.in](libkc3/pool.c.in). Implemented `pool_can_clean` from section 2.7
+alongside them so every helper has a caller in both threaded and
+non-threaded builds.
+
+Release and debug library builds pass. Probes cover observer states,
+mutex exclusion and contention, and aborts on failed invariants or native
+mutex errors. Mutex, rwlock, and `uw` specializations pass in release and
+debug modes with `HAVE_PTHREAD=1` and `HAVE_PTHREAD=0`.
+
 Add static helpers in `pool.c.in`. Each generated C file gets its own
 private copies. Avoid [assert.h](libkc3/assert.h) here: its diagnostics
 can use KC3 buffers and recursively enter the pools.
 
 ```c
+static s_pool___NAME$ g_pool___NAME$ = {
+#if HAVE_PTHREAD
+  .mutex = PTHREAD_MUTEX_INITIALIZER,
+#endif
+  .ready = false
+};
+
 static void pool_require (bool condition)
 {
   if (! condition)
@@ -222,6 +239,18 @@ static void pool_unlock (s_pool___NAME$ *pool)
   (void) pool;
 #endif
 }
+
+bool pool_can_clean___NAME$ (void)
+{
+  s_pool___NAME$ *pool = &g_pool___NAME$;
+  bool result;
+
+  pool_lock(pool);
+  pool_require(pool->free_count <= pool->capacity);
+  result = ! pool->ready || pool->free_count == pool->capacity;
+  pool_unlock(pool);
+  return result;
+}
 ```
 
 Include `<stdlib.h>` and use `calloc/free` directly for pool storage.
@@ -230,17 +259,6 @@ buffers. Never run value callbacks or allocation while holding the pool
 mutex. Get and put use the guard only for the vector and lease state.
 
 ### 2.5. Implement pool initialization and rollback
-
-Define the process-global instance in `pool.c.in`:
-
-```c
-static s_pool___NAME$ g_pool___NAME$ = {
-#if HAVE_PTHREAD
-  .mutex = PTHREAD_MUTEX_INITIALIZER,
-#endif
-  .ready = false
-};
-```
 
 Implement `pool_init___NAME$` in `pool.c.in`:
 
@@ -330,7 +348,9 @@ outstanding ownership.
 
 ### 2.7. Implement pool cleanup
 
-Implement both observers/cleanup operations in `pool.c.in`:
+The `pool_can_clean___NAME$` observer was implemented in section 2.4.
+Implement `pool_clean___NAME$` in `pool.c.in` using the same guarded
+state check:
 
 1. `pool_can_clean___NAME$` checks under the guard whether the pool is
    uninitialized or has `free_count == capacity`. It is only a snapshot;
