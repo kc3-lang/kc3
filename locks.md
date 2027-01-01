@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.8 are complete.
+Status: implementation in progress. Sections 2.1 through 2.9 are complete.
 
 ## 1. TODO
 
@@ -12,7 +12,7 @@ Status: implementation in progress. Sections 2.1 through 2.8 are complete.
 - [x] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
 - [x] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
 - [x] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
-- [ ] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
+- [x] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
 - [ ] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
 - [ ] 1.11. [Use pooled locks in buffers, counters, and sockets](#211-use-pooled-locks-in-buffers-counters-and-sockets)
 - [ ] 1.12. [Replace embedded locks with pointers](#212-replace-embedded-locks-with-pointers)
@@ -511,6 +511,23 @@ for explicitly unpooled objects. Preserve recursive rwlock behavior in
 [rwlock.c](libkc3/rwlock.c). No value callback runs in get/put.
 
 ### 2.9. Add generation and pool tests
+
+Implemented the standalone runner in
+[test/lock_pool/main.c](test/lock_pool/main.c), with allocation and native
+callback probes in [probe.c](test/lock_pool/probe.c). It uses the configured
+release/debug compiler flags and real mutex/rwlock operations without
+calling `kc3_init`. The existing [rwlock_test.c](test/rwlock_test.c)
+coverage is retained.
+
+[generation.sh](test/lock_pool/generation.sh) checks the real `gen.mk`
+rules in an isolated fixture, including unchanged runs, changes to each
+template, and changes to sed expressions. It generates mutex, rwlock,
+and `uw` sources into the test build directory for compilation.
+
+Verified release, debug, and non-threaded `uw` tests with
+`make -C test/lock_pool check`. The parent test Makefile exposes
+`test_lock_pool` and `test_lock_pool_debug`, also called by `test` and
+`test_debug` respectively.
 
 Source registration, configured dependencies, and the `kc3.h` include
 were completed in section 2.8 so the adapters are already built and

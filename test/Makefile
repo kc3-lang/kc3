@@ -122,6 +122,7 @@ lldb_test_tls_asan:
 	cd tls && lldb ../../ikc3/ikc3_asan
 
 test: ${PROG}
+	${MAKE} test_lock_pool
 	rm -f kc3.dump
 	time ./${PROG}
 	IKC3=${BUILD_TOP}/ikc3/ikc3 time ./ikc3_test
@@ -165,6 +166,7 @@ test_cov:
 	IKC3=${BUILD_TOP}/ikc3/ikc3_cov time ./http_test
 
 test_debug: libkc3_test_debug
+	${MAKE} test_lock_pool_debug
 	rm -f kc3.dump
 	time ./libkc3_test_debug
 	IKC3=${BUILD_TOP}/ikc3/ikc3_debug time ./ikc3_test
@@ -269,6 +271,14 @@ test_libkc3_debug: libkc3_test_debug
 	rm -f kc3.dump
 	time ./libkc3_test_debug
 
+test_lock_pool:
+	mkdir -p lock_pool
+	${MAKE} -C lock_pool -f ${SRC_TOP}/test/lock_pool/Makefile test
+
+test_lock_pool_debug:
+	mkdir -p lock_pool
+	${MAKE} -C lock_pool -f ${SRC_TOP}/test/lock_pool/Makefile test_debug
+
 test_markdown:
 	IKC3=${BUILD_TOP}/ikc3/ikc3 time ./markdown_test
 
@@ -362,6 +372,8 @@ test_valgrind: ${PROG}
 	test_libkc3_asan \
 	test_libkc3_cov \
 	test_libkc3_debug \
+	test_lock_pool \
+	test_lock_pool_debug \
 	test_socket \
 	test_tls \
 	test_tls_asan \
