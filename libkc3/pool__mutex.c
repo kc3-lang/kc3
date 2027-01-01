@@ -11,6 +11,7 @@
  * THIS SOFTWARE.
  */
 /* Gen from pool.c.in NAME=mutex TYPE=s_mutex */
+#include <stdint.h>
 #include <stdlib.h>
 #include "pool__mutex.h"
 
@@ -74,4 +75,61 @@ bool pool_can_clean__mutex (void)
   result = ! pool->ready || pool->free_count == pool->capacity;
   pool_unlock(pool);
   return result;
+}
+
+bool
+pool_init__mutex (uw capacity,
+                   bool (*init)(s_mutex *),
+                   void (*clean)(s_mutex *))
+{
+  u32 *free_indices = NULL;
+  uw i;
+  uw initialized = 0;
+  s_pool__mutex *pool = &g_pool__mutex;
+  bool result;
+  s_pool_slot__mutex *slots = NULL;
+
+  pool_lock(pool);
+  if (pool->ready) {
+    result = pool->capacity == capacity &&
+      pool->init == init && pool->clean == clean;
+    pool_unlock(pool);
+    return result;
+  }
+  pool_unlock(pool);
+  if (capacity > UINT32_MAX ||
+      capacity > SIZE_MAX / sizeof(*slots) ||
+      capacity > SIZE_MAX / sizeof(*free_indices))
+    return false;
+  if (capacity) {
+    if (! (slots = calloc(capacity, sizeof(*slots))))
+      goto fail;
+    if (! (free_indices = calloc(capacity, sizeof(*free_indices))))
+      goto fail;
+  }
+  for (i = 0; i < capacity; i++) {
+    if (init && ! init(&slots[i].value))
+      goto fail;
+    initialized++;
+    slots[i].index = (u32) i;
+    free_indices[i] = (u32) i;
+  }
+  pool_lock(pool);
+  pool->slot = slots;
+  pool->free_indices = free_indices;
+  pool->capacity = capacity;
+  pool->free_count = capacity;
+  pool->init = init;
+  pool->clean = clean;
+  pool->ready = true;
+  pool_unlock(pool);
+  return true;
+
+ fail:
+  if (clean)
+    while (initialized)
+      clean(&slots[--initialized].value);
+  free(free_indices);
+  free(slots);
+  return false;
 }

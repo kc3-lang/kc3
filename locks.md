@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.4 are complete.
+Status: implementation in progress. Sections 2.1 through 2.5 are complete.
 
 ## 1. TODO
 
@@ -8,7 +8,7 @@ Status: implementation in progress. Sections 2.1 through 2.4 are complete.
 - [x] 1.2. [Add sed generation rules](#22-add-sed-generation-rules)
 - [x] 1.3. [Add typed slots and free-index vectors](#23-add-typed-slots-and-free-index-vectors)
 - [x] 1.4. [Add pool mutex helpers](#24-add-pool-mutex-helpers)
-- [ ] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
+- [x] 1.5. [Implement pool initialization and rollback](#25-implement-pool-initialization-and-rollback)
 - [ ] 1.6. [Implement pool get and put](#26-implement-pool-get-and-put)
 - [ ] 1.7. [Implement pool cleanup](#27-implement-pool-cleanup)
 - [ ] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
@@ -259,6 +259,16 @@ buffers. Never run value callbacks or allocation while holding the pool
 mutex. Get and put use the guard only for the vector and lease state.
 
 ### 2.5. Implement pool initialization and rollback
+
+Implemented `pool_init___NAME$` in [pool.c.in](libkc3/pool.c.in) and
+regenerated both lock specializations. Release and debug library builds
+pass. Probes cover capacities 0, 1, and 3, rejected oversized requests,
+optional callbacks, both allocation failures, callback failures at each
+slot, reverse-order rollback, and a successful retry. They also verify
+stable value addresses, unchanged existing leases on repeated setup, and
+that allocation and callbacks run outside the pool guard. All checks pass
+for mutex, rwlock, and `uw` in release and debug modes with threads enabled
+and disabled.
 
 Implement `pool_init___NAME$` in `pool.c.in`:
 
