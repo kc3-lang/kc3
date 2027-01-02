@@ -17,6 +17,7 @@
 #include "ht.h"
 #include "ident.h"
 #include "io.h"
+#include "lock_pool.h"
 #include "marshall.h"
 #include "marshall_read.h"
 #include "mutex.h"
@@ -34,8 +35,7 @@ void counter_clean (s_counter *counter)
   assert(counter);
   tag_clean(&counter->count);
 #if HAVE_PTHREAD
-  if (counter->mutex)
-    mutex_delete(counter->mutex);
+  mutex_pool_put(&counter->mutex);
 #endif
 }
 
@@ -181,7 +181,7 @@ s_counter * counter_init (s_counter *counter, s_tag *value)
   if (! tag_init_copy(&counter->count, value))
     return NULL;
 #if HAVE_PTHREAD
-  if (! (counter->mutex = mutex_new())) {
+  if (! (counter->mutex = mutex_pool_get())) {
     tag_clean(&counter->count);
     return NULL;
   }

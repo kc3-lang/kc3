@@ -36,6 +36,7 @@ POOL_OBJECTS = .build/pool__mutex.main.o .build/pool__rwlock.main.o \
 POOL_OBJECTS_DEBUG = .build/pool__mutex.debug.o \
 	.build/pool__rwlock.debug.o .build/pool__uw.debug.o
 POOL_LINK = -L${BUILD_TOP}/libkc3 -Wl,-rpath,${BUILD_TOP}/libkc3
+POOL_LIFECYCLE = ${POOL_SRC}/lifecycle.c ${POOL_SRC}/objects.c
 
 gen:
 	${MAKE} -C ${BUILD_TOP}/libkc3 gen
@@ -97,13 +98,13 @@ ${POOL_OBJECTS_DEBUG}: ${POOL_GENERATED} ${POOL_HEADERS} ${POOL_SRC}/Makefile ..
 	    ${POOL_SRC}/main.c ${POOL_SRC}/probe.c ${POOL_OBJECTS_DEBUG} \
 	    .build/lock_pool.debug.o ${POOL_LINK} -lkc3_debug -o ${@}
 
-.build/lock_pool_lifecycle: ${POOL_SRC}/lifecycle.c ${POOL_HEADERS} ${POOL_LIB}/kc3.h ${POOL_LIB}/env.h ${POOL_LIB}/env_fork.h ${BUILD_TOP}/libkc3/libkc3.${LIB_SUFFIX} ${POOL_SRC}/Makefile ../config.mk
+.build/lock_pool_lifecycle: ${POOL_LIFECYCLE} ${POOL_HEADERS} ${POOL_LIB}/kc3.h ${POOL_LIB}/env.h ${POOL_LIB}/env_fork.h ${BUILD_TOP}/libkc3/libkc3.${LIB_SUFFIX} ${POOL_SRC}/Makefile ../config.mk
 	${CC} ${CPPFLAGS} ${CFLAGS} ${POOL_INCLUDE} \
-	    ${POOL_SRC}/lifecycle.c ${POOL_LINK} -lkc3 -o ${@}
+	    ${POOL_LIFECYCLE} ${POOL_LINK} -lkc3 -o ${@}
 
-.build/lock_pool_lifecycle_debug: ${POOL_SRC}/lifecycle.c ${POOL_HEADERS} ${POOL_LIB}/kc3.h ${POOL_LIB}/env.h ${POOL_LIB}/env_fork.h ${BUILD_TOP}/libkc3/libkc3_debug.${LIB_SUFFIX} ${POOL_SRC}/Makefile ../config.mk
+.build/lock_pool_lifecycle_debug: ${POOL_LIFECYCLE} ${POOL_HEADERS} ${POOL_LIB}/kc3.h ${POOL_LIB}/env.h ${POOL_LIB}/env_fork.h ${BUILD_TOP}/libkc3/libkc3_debug.${LIB_SUFFIX} ${POOL_SRC}/Makefile ../config.mk
 	${CC} ${CPPFLAGS_DEBUG} ${CFLAGS_DEBUG} ${POOL_INCLUDE} \
-	    ${POOL_SRC}/lifecycle.c ${POOL_LINK} -lkc3_debug -o ${@}
+	    ${POOL_LIFECYCLE} ${POOL_LINK} -lkc3_debug -o ${@}
 
 clean::
 	rm -rf .build

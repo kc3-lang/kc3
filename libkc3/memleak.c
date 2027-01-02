@@ -70,6 +70,7 @@ void memleak_add (void *ptr, uw size, s_list *stacktrace)
   buf.ptr.p_pchar = a;
   buf.size = BUF_SIZE;
   buf.rwlock = &rwlock;
+  buf.rwlock_owned = false;
   if ((r = buf_inspect_stacktrace(&buf, stacktrace)) < 0)
     abort();
   rwlock_clean(&rwlock);

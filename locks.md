@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.10 are complete.
+Status: implementation in progress. Sections 2.1 through 2.11 are complete.
 
 ## 1. TODO
 
@@ -14,7 +14,7 @@ Status: implementation in progress. Sections 2.1 through 2.10 are complete.
 - [x] 1.8. [Add mutex and rwlock pool adapters](#28-add-mutex-and-rwlock-pool-adapters)
 - [x] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
 - [x] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
-- [ ] 1.11. [Use pooled locks in buffers, counters, and sockets](#211-use-pooled-locks-in-buffers-counters-and-sockets)
+- [x] 1.11. [Use pooled locks in buffers, counters, and sockets](#211-use-pooled-locks-in-buffers-counters-and-sockets)
 - [ ] 1.12. [Replace embedded locks with pointers](#212-replace-embedded-locks-with-pointers)
 - [ ] 1.13. [Update tag constructors, copies, and moves](#213-update-tag-constructors-copies-and-moves)
 - [ ] 1.14. [Update marshalling and structure layouts](#214-update-marshalling-and-structure-layouts)
@@ -616,6 +616,30 @@ Keep `g_memleak_mutex`, `g_counters_mutex`, `g_rwlock_owner_mutex`, and
 the temporary stack rwlock in [memleak.c](libkc3/memleak.c) unpooled.
 
 ### 2.11. Use pooled locks in buffers, counters, and sockets
+
+Implemented pooled acquisition and return in buffers, counters, and
+socket buffers. Added `rwlock_owned` to both `s_buf` and the KC3 `Buf`
+layout, regenerated `buf.kc3c`, and preserved the borrowed stack lock in
+`memleak_add`.
+The three unchecked temporary buffer initializations now restore the
+source position, release its lock, and return failure on exhaustion.
+
+Updated the marshalling reader's shared-storage heap view to own a
+separate pooled lock and return it through `buf_clean`. Fixed
+`marshall_init` rollback to clean its embedded buffer and hash table.
+Interpreter client/server cleanup now returns socket leases before
+`kc3_clean`; server cleanup runs on the server's actual shutdown path.
+
+[objects.c](test/lock_pool/objects.c) covers small-capacity exhaustion,
+borrowed locks, buffer moves and copies, counter cleanup, partial socket
+construction, and marshalling rollback. The lifecycle tests also check
+the KC3 buffer layout against C sizes and offsets. Pool tests pass in
+release and debug builds. Selected buffer, socket, marshalling,
+environment, and lock regressions pass: 266 in release and 258 in debug.
+The changed sources compile with
+`HAVE_PTHREAD=0`; non-threaded generic pool tests pass. Interpreter and
+script-runner startup plus plaintext client/server shutdown checks pass
+in release and debug modes.
 
 Make these replacements with matching failure cleanup in the same patch:
 

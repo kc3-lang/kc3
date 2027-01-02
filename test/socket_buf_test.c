@@ -64,21 +64,23 @@ static void socket_buf_test_buffers_clean (s_buf_rw *rw)
   buf_rw_clean(rw);
 }
 
+#if HAVE_PTHREAD
 static s_mutex * socket_buf_test_mutex (void)
 {
   s_mutex *mutex;
   if (g_socket_buf_test.failure == SOCKET_BUF_TEST_MUTEX ||
-      ! (mutex = mutex_new()))
+      ! (mutex = mutex_pool_get()))
     return NULL;
   g_socket_buf_test.mutexes++;
   return mutex;
 }
 
-static void socket_buf_test_mutex_delete (s_mutex *mutex)
+static void socket_buf_test_mutex_put (s_mutex **mutex)
 {
   g_socket_buf_test.mutexes--;
-  mutex_delete(mutex);
+  mutex_pool_put(mutex);
 }
+#endif
 
 static s_buf_rw * socket_buf_test_adapters (s_buf_rw *rw, s32 fd)
 {
@@ -180,8 +182,8 @@ static int socket_buf_test_fd_close (int fd)
 
 #define buf_rw_init_alloc socket_buf_test_buffers
 #define buf_rw_clean socket_buf_test_buffers_clean
-#define mutex_new socket_buf_test_mutex
-#define mutex_delete socket_buf_test_mutex_delete
+#define mutex_pool_get socket_buf_test_mutex
+#define mutex_pool_put socket_buf_test_mutex_put
 #define buf_rw_fd_open socket_buf_test_adapters
 #define socket_addr_new_copy socket_buf_test_address
 #define socket_addr_delete socket_buf_test_address_delete
@@ -205,8 +207,8 @@ static int socket_buf_test_fd_close (int fd)
 #include "../libkc3/socket_buf.c"
 #undef buf_rw_init_alloc
 #undef buf_rw_clean
-#undef mutex_new
-#undef mutex_delete
+#undef mutex_pool_get
+#undef mutex_pool_put
 #undef buf_rw_fd_open
 #undef socket_addr_new_copy
 #undef socket_addr_delete
@@ -269,7 +271,10 @@ static char socket_buf_test_construct (uw method,
     TEST_EQ(result, &sb);
     TEST_EQ(sb.sockfd, fd[0]);
     TEST_EQ(g_socket_buf_test.closes, 0);
-    TEST_ASSERT(sb.buf_rw.r && sb.buf_rw.w && sb.closed_mutex);
+    TEST_ASSERT(sb.buf_rw.r && sb.buf_rw.w);
+#if HAVE_PTHREAD
+    TEST_ASSERT(sb.closed_mutex);
+#endif
     TEST_MEMCMP((const char *) sb.addr,
                  (const char *) &g_socket_buf_test.addr,
                  sizeof(g_socket_buf_test.addr));
@@ -309,7 +314,10 @@ void socket_buf_test (void)
 TEST_CASE(socket_buf_ownership)
 {
   const enum socket_buf_test_failure failures[] = {
-    SOCKET_BUF_TEST_ADAPTERS, SOCKET_BUF_TEST_BUFFERS, SOCKET_BUF_TEST_MUTEX,
+    SOCKET_BUF_TEST_ADAPTERS, SOCKET_BUF_TEST_BUFFERS,
+#if HAVE_PTHREAD
+    SOCKET_BUF_TEST_MUTEX,
+#endif
     SOCKET_BUF_TEST_ADDRESS, SOCKET_BUF_TEST_STRING, SOCKET_BUF_TEST_OK
   };
   uw i;

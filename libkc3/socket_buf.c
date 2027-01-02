@@ -49,10 +49,10 @@ void socket_buf_clean (s_socket_buf *sb)
     socket_addr_delete(sb->addr);
     sb->addr = NULL;
   }
-  if (sb->closed_mutex) {
-    mutex_delete(sb->closed_mutex);
-    sb->closed_mutex = NULL;
-  }
+#if HAVE_PTHREAD
+  if (sb->closed_mutex)
+    mutex_pool_put(&sb->closed_mutex);
+#endif
 }
 
 void socket_buf_delete (s_socket_buf **sb)
@@ -68,9 +68,11 @@ bool socket_buf_can_close (s_socket_buf *sb)
 {
   bool result;
   assert(sb);
+#if HAVE_PTHREAD
   if (! sb->closed_mutex)
     return false;
   mutex_lock(sb->closed_mutex);
+#endif
   if (sb->closed) {
     result = false;
   }
@@ -78,7 +80,9 @@ bool socket_buf_can_close (s_socket_buf *sb)
     sb->closed = true;
     result = true;
   }
+#if HAVE_PTHREAD
   mutex_unlock(sb->closed_mutex);
+#endif
   return result;
 }
 
@@ -144,11 +148,13 @@ s_socket_buf * socket_buf_init (s_socket_buf *sb, s64 sockfd,
     err_puts("socket_buf_init: buf_rw_init_alloc");
     goto clean;
   }
-  tmp.closed_mutex = mutex_new();
+#if HAVE_PTHREAD
+  tmp.closed_mutex = mutex_pool_get();
   if (! tmp.closed_mutex) {
-    err_puts("socket_buf_init: mutex_new");
+    err_puts("socket_buf_init: mutex_pool_get");
     goto clean;
   }
+#endif
   if (! buf_rw_fd_open(&tmp.buf_rw, sockfd)) {
     err_puts("socket_buf_init: buf_rw_fd_open");
     goto clean;

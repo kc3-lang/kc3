@@ -19,6 +19,8 @@
 
 #if HAVE_PTHREAD
 
+void lock_pool_objects_test (void);
+
 typedef struct lifecycle_worker {
   s_env env;
   s_rwlock *rwlock;
@@ -70,13 +72,26 @@ static void test_lifecycle (bool direct)
   char **argv = args;
   s_env child = {0};
   s_env failed = {0};
+  const s_sym *key;
+  const s_sym *module;
   s_mutex *mutex;
+  uw offset;
   s_env *parent;
   s_rwlock *rwlock;
+  uw size;
   pthread_t thread;
   s_lifecycle_worker worker = {0};
   CHECK((parent = direct ? env_init(NULL, NULL, NULL) :
                           kc3_init(NULL, NULL, NULL)) != NULL);
+  module = sym_1("Buf");
+  CHECK(env_module_load(parent, module));
+  CHECK(sym_type_size(module, &size) == &size && size == sizeof(s_buf));
+  key = sym_1("rwlock_owned");
+  CHECK(kc3_offsetof(&module, &key, &offset) == &offset);
+  CHECK(offset == offsetof(s_buf, rwlock_owned));
+  key = sym_1("save");
+  CHECK(kc3_offsetof(&module, &key, &offset) == &offset);
+  CHECK(offset == offsetof(s_buf, save));
   CHECK((mutex = mutex_pool_get()) != NULL);
   CHECK((rwlock = rwlock_pool_get()) != NULL);
   CHECK(env_init(&child, NULL, NULL) == &child);
@@ -110,6 +125,7 @@ int main (void)
   g_env_argv0_default = "lock_pool_lifecycle";
   g_env_argv0_dir_default = PREFIX;
 #if HAVE_PTHREAD
+  lock_pool_objects_test();
   test_init_failure();
   test_lifecycle(true);
   test_lifecycle(false);

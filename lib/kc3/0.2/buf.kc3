@@ -24,6 +24,7 @@ defmodule Buf do
              refill: (Ptr) 0,
              rpos: (Uw) 0,
              rwlock: (Ptr) 0,
+             rwlock_owned: false,
              save: (Ptr) 0,
              seek: (Ptr) 0,
              size: (Uw) 0,

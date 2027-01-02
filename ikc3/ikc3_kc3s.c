@@ -317,8 +317,10 @@ static void client_clean (void)
 {
   if (g_tls)
     kc3_tls_client_clean(&g_tls_client);
-  else
+  else {
     socket_buf_close(&g_socket_buf);
+    socket_buf_clean(&g_socket_buf);
+  }
 }
 
 static int client_init (void)
@@ -637,6 +639,7 @@ static void server_clean (s_env *env)
     kc3_tls_server_clean(&g_tls_server);
   else {
     socket_buf_close(&g_socket_buf);
+    socket_buf_clean(&g_socket_buf);
     socket_close(&g_server_socket);
   }
 }
@@ -825,6 +828,7 @@ int main (int argc, char **argv)
       goto clean;
     }
     r = run();
+    server_clean(env);
     goto clean;
   }
 #if IKC3
@@ -847,8 +851,6 @@ int main (int argc, char **argv)
   r = run();
   if (g_client)
     client_clean();
-  else if (g_server)
-    server_clean(env);
  close:
 #if IKC3
   buf_editline_close(env->in);

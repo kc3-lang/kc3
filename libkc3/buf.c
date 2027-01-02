@@ -25,6 +25,7 @@
 #include "file.h"
 #include "integer.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "pretty.h"
 #include "ratio.h"
 #include "rwlock.h"
@@ -189,8 +190,11 @@ void buf_clean (s_buf *buf)
 {
   assert(buf);
 #if HAVE_PTHREAD
-  if (buf->rwlock)
-    rwlock_delete(buf->rwlock);
+  if (buf->rwlock_owned)
+    rwlock_pool_put(&buf->rwlock);
+  else
+    buf->rwlock = NULL;
+  buf->rwlock_owned = false;
 #endif
   if (buf->free) {
     //explicit_bzero(buf->ptr.p_pvoid, buf->size);
@@ -408,9 +412,10 @@ s_buf * buf_init (s_buf *buf, bool p_free, uw size, char *p)
   tmp.ptr.p_pchar = p;
   tmp.size = size;
 #if HAVE_PTHREAD
-  tmp.rwlock = rwlock_new();
+  tmp.rwlock = rwlock_pool_get();
   if (! tmp.rwlock)
     return NULL;
+  tmp.rwlock_owned = true;
 #endif
   *buf = tmp;
   return buf;
@@ -426,9 +431,10 @@ s_buf * buf_init_const (s_buf *buf, uw size, const char *p)
   tmp.size = size;
   tmp.wpos = size;
 #if HAVE_PTHREAD
-  tmp.rwlock = rwlock_new();
+  tmp.rwlock = rwlock_pool_get();
   if (! tmp.rwlock)
     return NULL;
+  tmp.rwlock_owned = true;
 #endif
   *buf = tmp;
   return buf;
@@ -1228,7 +1234,10 @@ sw buf_read_until_space_into_str (s_buf *buf, s_str *dest)
     if ((r = buf_peek_character_utf8(buf, &c)) < 0)
       goto restore;
     if (r && character_is_space(c)) {
-      buf_init(&tmp, false, buf->size, buf->ptr.p_pchar);
+      if (! buf_init(&tmp, false, buf->size, buf->ptr.p_pchar)) {
+        r = -1;
+        goto restore;
+      }
       tmp.rpos = save.rpos;
       tmp.wpos = buf->rpos;
       if (buf_read_to_str(&tmp, dest) <= 0) {
@@ -1471,7 +1480,10 @@ sw buf_read_until_str_into_str (s_buf *buf, const s_str *end,
     }
     if (r) {
       result += r;
-      buf_init(&tmp, false, buf->size, buf->ptr.p_pchar);
+      if (! buf_init(&tmp, false, buf->size, buf->ptr.p_pchar)) {
+        r = -1;
+        goto restore;
+      }
       tmp.rpos = save.rpos;
       tmp.wpos = buf->rpos - end->size;
       if (buf_read_to_str(&tmp, dest) < 0) {
@@ -1534,7 +1546,10 @@ sw buf_read_word_into_str(s_buf *buf, s_str *dest)
         result += r;
         r1 += r;
       }
-      buf_init(&tmp, false, buf->size, buf->ptr.p_pchar);
+      if (! buf_init(&tmp, false, buf->size, buf->ptr.p_pchar)) {
+        r = -1;
+        goto restore;
+      }
       tmp.rpos = save.rpos;
       tmp.wpos = buf->rpos - r1;
       if ((r = buf_read_to_str(&tmp, dest)) <= 0) {

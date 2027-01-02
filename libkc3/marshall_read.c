@@ -37,6 +37,7 @@
 #include "integer.h"
 #include "kc3_main.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "log.h"
 #include "map.h"
 #include "marshall.h"
@@ -646,10 +647,8 @@ void marshall_read_clean (s_marshall_read *mr)
     buf_file_close(mr->buf);
   if (mr->buf && mr->buf_owned)
     buf_clean(mr->buf);
-  if (mr->buf && mr->heap && mr->buf->ptr.p_pvoid != mr->heap->ptr.p_pvoid)
+  if (mr->heap && mr->heap != mr->buf)
     buf_clean(mr->heap);
-  if (mr->heap && mr->heap->ptr.p_pvoid == mr->buf->ptr.p_pvoid)
-    rwlock_delete(mr->heap->rwlock);
   if (mr->heap && mr->buf != mr->heap)
     alloc_free(mr->heap);
   if (mr->buf && mr->buf_owned)
@@ -1857,7 +1856,8 @@ s_marshall_read * marshall_read_init_str (s_marshall_read *mr,
   mr->heap->rpos = sizeof(s_marshall_header);
   mr->heap->wpos = mr->heap->rpos + mr->heap_size;
 #if HAVE_PTHREAD
-  mr->heap->rwlock = rwlock_new();
+  mr->heap->rwlock_owned = false;
+  mr->heap->rwlock = rwlock_pool_get();
   if (! mr->heap->rwlock) {
     alloc_free(mr->heap);
     buf_clean(mr->buf);
@@ -1866,6 +1866,7 @@ s_marshall_read * marshall_read_init_str (s_marshall_read *mr,
     mr->buf = NULL;
     return NULL;
   }
+  mr->heap->rwlock_owned = true;
 #endif
   mr->buf_owned = true;
   return mr;

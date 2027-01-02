@@ -1471,13 +1471,17 @@ s_marshall * marshall_ident (s_marshall *m, bool heap,
 s_marshall * marshall_init (s_marshall *m, uw buf_size)
 {
   *m = (s_marshall) {0};
-  if (! ht_init(&m->ht, &g_sym_Tag, 1024) ||
-    ! buf_init_alloc(&m->heap, buf_size))
+  if (! ht_init(&m->ht, &g_sym_Tag, 1024))
     return NULL;
+  if (! buf_init_alloc(&m->heap, buf_size)) {
+    ht_clean(&m->ht);
+    return NULL;
+  }
   m->ht.compare = marshall_ht_compare;
   m->ht.hash = marshall_ht_hash;
   if (! buf_init_alloc(&m->buf, buf_size)) {
-    buf_delete(&m->heap);
+    buf_clean(&m->heap);
+    ht_clean(&m->ht);
     return NULL;
   }
   return m;
