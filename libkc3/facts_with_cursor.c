@@ -20,6 +20,7 @@
 #include "facts_spec.h"
 #include "facts_with.h"
 #include "facts_with_cursor.h"
+#include "lock_pool.h"
 #include "mutex.h"
 
 void facts_with_cursor_clean (s_facts_with_cursor *cursor)
@@ -38,8 +39,9 @@ void facts_with_cursor_clean (s_facts_with_cursor *cursor)
     alloc_free(cursor->spec);
   }
 #if HAVE_PTHREAD
-  mutex_clean(&cursor->mutex);
+  mutex_pool_put(&cursor->mutex);
 #endif
+  *cursor = (s_facts_with_cursor) {0};
 }
 
 s_fact ** facts_with_cursor_next (s_facts_with_cursor *cursor,
@@ -54,7 +56,7 @@ s_fact ** facts_with_cursor_next (s_facts_with_cursor *cursor,
     return dest;
   }
 #if HAVE_PTHREAD
-  mutex_lock(&cursor->mutex);
+  mutex_lock(cursor->mutex);
 #endif
   if (cursor->level == cursor->facts_count) {
     level = &cursor->levels[cursor->facts_count - 1];
@@ -77,7 +79,7 @@ s_fact ** facts_with_cursor_next (s_facts_with_cursor *cursor,
     if (level->fact) {
       *dest = level->fact;
 #if HAVE_PTHREAD
-      mutex_unlock(&cursor->mutex);
+      mutex_unlock(cursor->mutex);
 #endif
       return dest;
     }
@@ -96,11 +98,15 @@ s_fact ** facts_with_cursor_next (s_facts_with_cursor *cursor,
         parent_spec = cursor->levels[cursor->level - 1].spec + 4;
       else
         parent_spec = cursor->spec;
-      level->spec = facts_spec_new_expand(parent_spec);
+      if (! (level->spec = facts_spec_new_expand(parent_spec)))
+        goto ko;
       if (! facts_with_tags(cursor->facts, &level->cursor,
                             level->spec[0], level->spec[1],
-                            level->spec[2]))
+                            level->spec[2])) {
+        alloc_free(level->spec);
+        level->spec = NULL;
         goto ko;
+      }
     }
 #ifdef DEBUG_FACTS
     buf_write_1(&g_c3_env.err, "[debug] cursor->level=");
@@ -131,7 +137,7 @@ s_fact ** facts_with_cursor_next (s_facts_with_cursor *cursor,
     cursor->level--;
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&cursor->mutex);
+  mutex_unlock(cursor->mutex);
 #endif
   *dest = fact;
   return dest;
@@ -139,15 +145,17 @@ s_fact ** facts_with_cursor_next (s_facts_with_cursor *cursor,
   cursor->facts_count = 0;
   alloc_free(cursor->levels);
   alloc_free(cursor->spec);
+  cursor->levels = NULL;
+  cursor->spec = NULL;
 #if HAVE_PTHREAD
-  mutex_unlock(&cursor->mutex);
-  mutex_clean(&cursor->mutex);
+  mutex_unlock(cursor->mutex);
+  mutex_pool_put(&cursor->mutex);
 #endif
   *dest = NULL;
   return dest;
  ko:
 #if HAVE_PTHREAD
-  mutex_unlock(&cursor->mutex);
+  mutex_unlock(cursor->mutex);
 #endif
   return NULL;
 }

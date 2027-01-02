@@ -645,15 +645,15 @@ s_tag * tag_init_copy (s_tag *tag, s_tag *src)
       return NULL;
     return tag;
   case TAG_PCALL:
-    tag->type = src->type;
     if (! pcall_init_copy(&tag->data.td_pcall, &src->data.td_pcall))
       return NULL;
+    tag->type = src->type;
     return tag;
   case TAG_PCALLABLE:
-    tag->type = src->type;
     if (! pcallable_init_copy(&tag->data.td_pcallable,
                               &src->data.td_pcallable))
       return NULL;
+    tag->type = src->type;
     return tag;
   case TAG_PCOMPLEX:
     tag->type = src->type;
@@ -682,15 +682,15 @@ s_tag * tag_init_copy (s_tag *tag, s_tag *src)
       return NULL;
     return tag;
   case TAG_PSTRUCT:
-    tag->type = src->type;
     if (! pstruct_init_copy(&tag->data.td_pstruct, &src->data.td_pstruct))
       return NULL;
+    tag->type = src->type;
     return tag;
   case TAG_PSTRUCT_TYPE:
-    tag->type = src->type;
     if (! pstruct_type_init_copy(&tag->data.td_pstruct_type,
                                  &src->data.td_pstruct_type))
       return NULL;
+    tag->type = src->type;
     return tag;
   case TAG_PSYM:
     tag->type = src->type;
@@ -705,13 +705,14 @@ s_tag * tag_init_copy (s_tag *tag, s_tag *src)
     tag->data.td_ptr_free = src->data.td_ptr_free;
     return tag;
   case TAG_PTUPLE:
-    tag->type = src->type;
     if (! ptuple_init_copy(&tag->data.td_ptuple, &src->data.td_ptuple))
       return NULL;
+    tag->type = src->type;
     return tag;
   case TAG_PVAR:
+    if (! pvar_init_copy(&tag->data.td_pvar, &src->data.td_pvar))
+      return NULL;
     tag->type = src->type;
-    pvar_init_copy(&tag->data.td_pvar, &src->data.td_pvar);
     return tag;
   case TAG_QUOTE:
     tag->type = src->type;
@@ -1216,7 +1217,9 @@ s_tag * tag_new (void)
   if (! dest)
     return NULL;
   dest->ref_count = 1;
+#if HAVE_PTHREAD
   mutex_init(&dest->ref_count_mutex);
+#endif
   return dest;
 }
 
@@ -1244,7 +1247,9 @@ s_tag * tag_new_copy (s_tag *src)
     return NULL;
   }
   dest->ref_count = 1;
+#if HAVE_PTHREAD
   mutex_init(&dest->ref_count_mutex);
+#endif
   return dest;
 }
 

@@ -185,7 +185,7 @@ s_facts_connection * facts_connection_add (s_facts *facts, s64 sockfd,
     return NULL;
   }
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     facts_connection_delete(conn);
     return NULL;
   }
@@ -196,7 +196,7 @@ s_facts_connection * facts_connection_add (s_facts *facts, s64 sockfd,
     marshall_uw(&conn->marshall, false, facts->next_id) &&
     marshall_to_buf(&conn->marshall, conn->buf_rw.w) >= 0;
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   if (! sent) {
     facts_connection_delete(conn);
@@ -244,7 +244,7 @@ s_facts_connection * facts_connection_add (s_facts *facts, s64 sockfd,
     return NULL;
   }
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock)) {
+  if (! rwlock_w(facts->rwlock)) {
     facts_connection_delete(conn);
     return NULL;
   }
@@ -252,7 +252,7 @@ s_facts_connection * facts_connection_add (s_facts *facts, s64 sockfd,
   if (conn->is_master && ! facts_connection_sync(conn, remote_next_id)) {
     err_puts("facts_connection_add: facts_connection_sync");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     facts_connection_delete(conn);
     return NULL;
@@ -264,7 +264,7 @@ s_facts_connection * facts_connection_add (s_facts *facts, s64 sockfd,
     err_puts("facts_connection_add: pthread_create");
     facts->connections = conn->next;
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     env_fork_delete(conn->env);
     conn->env = NULL;
@@ -272,7 +272,7 @@ s_facts_connection * facts_connection_add (s_facts *facts, s64 sockfd,
     return NULL;
   }
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return conn;
 }
@@ -461,7 +461,7 @@ bool facts_connection_sync (s_facts_connection *conn, uw remote_next_id)
   assert(conn);
   facts = conn->facts;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock))
+  if (! rwlock_r(facts->rwlock))
     return false;
 #endif
   if (facts->log && facts->log->failed)
@@ -518,7 +518,7 @@ bool facts_connection_sync (s_facts_connection *conn, uw remote_next_id)
  unlock:
   alloc_free(removals);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return result;
 }
@@ -533,7 +533,7 @@ bool facts_connection_apply (s_facts_connection *conn, u8 action,
   if (action != FACT_ACTION_ADD && action != FACT_ACTION_REMOVE)
     return false;
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock))
+  if (! rwlock_w(facts->rwlock))
     return false;
 #endif
   next_id = facts->next_id;
@@ -569,7 +569,7 @@ bool facts_connection_apply (s_facts_connection *conn, u8 action,
   }
  clean:
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return result;
 }

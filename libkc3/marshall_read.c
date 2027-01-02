@@ -429,7 +429,8 @@ s_marshall_read * marshall_read_call (s_marshall_read *mr,
   s_call tmp = {0};
   assert(mr);
   assert(dest);
-  call_init(&tmp);
+  if (! call_init(&tmp))
+    return NULL;
   if (! marshall_read_ident(mr, heap, &tmp.ident) ||
       ! marshall_read_uw(mr, heap, &len))
     goto ko;
@@ -455,46 +456,37 @@ s_marshall_read * marshall_read_callable (s_marshall_read *mr,
                                           bool heap,
                                           s_callable *dest)
 {
-  assert(mr);
-  assert(dest);
   s_callable tmp = {0};
   u8 type;
-  if (! marshall_read_u8(mr, heap, &type)) {
-    err_puts("marshall_read_callable: marshall_read_u8");
-    assert(! "marshall_read_callable: marshall_read_u8");
+  assert(mr);
+  assert(dest);
+#if HAVE_PTHREAD
+  if (! (tmp.mutex = mutex_pool_get()))
     return NULL;
-  }
+#endif
+  if (! marshall_read_u8(mr, heap, &type))
+    goto ko;
   tmp.type = type;
   switch (tmp.type) {
-  case CALLABLE_VOID:
-    err_puts("marshall_read: CALLABLE_VOID");
-    assert(! "marshall_read: CALLABLE_VOID");
-    return NULL;
   case CALLABLE_CFN:
-    if (! marshall_read_cfn(mr, heap, &tmp.data.cfn)) {
-      err_puts("marshall_read_callable: marshall_read_cfn");
-      assert(! "marshall_read_callable: marshall_read_cfn");
-      return NULL;
-    }
-    goto ok;
+    if (! marshall_read_cfn(mr, heap, &tmp.data.cfn))
+      goto ko;
+    break;
   case CALLABLE_FN:
-    if (! marshall_read_fn(mr, heap, &tmp.data.fn)) {
-      err_puts("marshall_read_callable: marshall_read_fn");
-      assert(! "marshall_read_callable: marshall_read_fn");
-      return NULL;
-    }
-    goto ok;
+    if (! marshall_read_fn(mr, heap, &tmp.data.fn))
+      goto ko;
+    break;
+  default:
+    goto ko;
   }
-  err_puts("marshall_read_callable: unknown callable type");
-  assert(! "marshall_read_callable: unknown callable type");
-  return NULL;
- ok:
   tmp.ref_count = 1;
   *dest = tmp;
-#if HAVE_PTHREAD
-  mutex_init(&dest->mutex);
-#endif
   return mr;
+ ko:
+#if HAVE_PTHREAD
+  mutex_pool_put(&tmp.mutex);
+#endif
+  return NULL;
 }
 
 s_marshall_read * marshall_read_cfn (s_marshall_read *mr,
@@ -507,6 +499,10 @@ s_marshall_read * marshall_read_cfn (s_marshall_read *mr,
   p_sym psym;
   p_list *tail;
   s_cfn tmp = {0};
+#if HAVE_PTHREAD
+  if (! (tmp.cif_mutex = mutex_pool_get()))
+    return NULL;
+#endif
   if (! marshall_read_ident(mr, heap, &tmp.name) ||
       ! marshall_read_bool(mr, heap, &tmp.macro) ||
       ! marshall_read_bool(mr, heap, &tmp.special_operator) ||
@@ -515,7 +511,7 @@ s_marshall_read * marshall_read_cfn (s_marshall_read *mr,
       ! marshall_read_u8(mr, heap, &tmp.arity)) {
     err_puts("marshall_read_cfn: read_error");
     assert(! "marshall_read_cfn: read_error");
-    return NULL;
+    goto ko;
   }
   tail = &tmp.arg_types;
   i = 0;
@@ -523,29 +519,28 @@ s_marshall_read * marshall_read_cfn (s_marshall_read *mr,
     if (! marshall_read_psym(mr, heap, &psym)) {
       err_puts("marshall_read_cfn: marshall_read_psym");
       assert(! "marshall_read_cfn: marshall_read_psym");
-      return NULL;
+      goto ko;
     }
     if (psym == &g_sym_Result)
       tmp.arg_result = true;
     if (! (*tail = list_new_psym(psym, NULL))) {
       err_puts("marshall_read_cfn: list_new_psym");
       assert(! "marshall_read_cfn: list_new_psym");
-      return NULL;
+      goto ko;
     }
     tail = &(*tail)->next.data.td_plist;
     i++;
   }
   if (! cfn_link(&tmp) ||
       ! cfn_prep_cif(&tmp)) {
-    cfn_clean(&tmp);
-    return NULL;
+    goto ko;
   }
   tmp.cif_ready = true;
   *dest = tmp;
-#if HAVE_PTHREAD
-  mutex_init(&dest->cif_mutex);
-#endif
   return mr;
+ ko:
+  cfn_clean(&tmp);
+  return NULL;
 }
 
 s_marshall_read * marshall_read_character (s_marshall_read *mr,
@@ -1284,12 +1279,12 @@ s_marshall_read * marshall_read_facts_1 (s_marshall_read *mr,
   if (new_format) {
     env = env_global()->identity_env;
 #if HAVE_PTHREAD
-    mutex_lock(&env->next_facts_id_mutex);
+    mutex_lock(env->next_facts_id_mutex);
 #endif
     if (facts->id >= env->next_facts_id)
       env->next_facts_id = facts->id + 1;
 #if HAVE_PTHREAD
-    mutex_unlock(&env->next_facts_id_mutex);
+    mutex_unlock(env->next_facts_id_mutex);
 #endif
   }
   facts->index->compare = compare_fact_id;
@@ -1301,10 +1296,6 @@ s_marshall_read * marshall_read_facts_1 (s_marshall_read *mr,
     return NULL;
   }
   facts->ref_count = 1;
-#if HAVE_PTHREAD
-  rwlock_init(&facts->rwlock);
-  mutex_init(&facts->ref_count_mutex);
-#endif
   if (log_format &&
       (! marshall_read_bool(mr, heap, &has_log) ||
        (has_log && ! marshall_read_facts_log(mr, heap, facts))))
@@ -1312,8 +1303,8 @@ s_marshall_read * marshall_read_facts_1 (s_marshall_read *mr,
   return mr;
 }
 
-s_marshall_read * marshall_read_facts (s_marshall_read *mr,
-                                       bool heap, s_facts *facts)
+static s_marshall_read * marshall_read_facts_data
+(s_marshall_read *mr, bool heap, s_facts *facts)
 {
   uw count;
   s_fact fact = {0};
@@ -1365,6 +1356,25 @@ s_marshall_read * marshall_read_facts (s_marshall_read *mr,
   }
   if (has_log && ! marshall_read_facts_log(mr, heap, facts))
     return NULL;
+  return mr;
+}
+
+s_marshall_read * marshall_read_facts (s_marshall_read *mr,
+                                       bool heap, s_facts *facts)
+{
+  bool initialized;
+  if (! mr || ! facts || ! env_global())
+    return NULL;
+  initialized = facts->index != NULL;
+  if (! initialized && ! facts_init(facts))
+    return NULL;
+  if (! marshall_read_facts_data(mr, heap, facts)) {
+    if (! initialized) {
+      facts_clean(facts);
+      *facts = (s_facts) {0};
+    }
+    return NULL;
+  }
   return mr;
 }
 
@@ -1825,31 +1835,25 @@ s_marshall_read * marshall_read_init_str (s_marshall_read *mr,
   }
   if (! buf_init_str_copy(mr->buf, dest)) {
     err_puts("marshall_read_init_str: buf_init_str_copy");
-    assert(! "marshall_read_init_str: buf_init_str_copy");
     alloc_free(mr->buf);
+    mr->buf = NULL;
     return NULL;
   }
+  mr->buf_owned = true;
   if (! marshall_read_header(mr)) {
     err_puts("marshall_read_init_str: marshall_read_header");
-    assert(! "marshall_read_init_str: marshall_read_header");
-    buf_clean(mr->buf);
-    alloc_free(mr->buf);
-    return NULL;
+    goto ko;
   }
   mr->buf->rpos = sizeof(s_marshall_header) + mr->heap_size;
   if (mr->buf->rpos + mr->buf_size != mr->buf->wpos) {
     err_puts("marshall_read_init_str: invalid buffer size");
     assert(! "marshall_read_init_str: invalid buffer size");
-    buf_clean(mr->buf);
-    alloc_free(mr->buf);
-    return NULL;
+    goto ko;
   }
   if (! (mr->heap = alloc(sizeof(s_buf)))) {
     err_puts("marshall_read_init_str: heap allocation error");
     assert(! "marshall_read_init_str: heap allocation error");
-    buf_clean(mr->buf);
-    alloc_free(mr->buf);
-    return NULL;
+    goto ko;
   }
   *mr->heap = *mr->buf;
   mr->heap->free = false;
@@ -1858,18 +1862,15 @@ s_marshall_read * marshall_read_init_str (s_marshall_read *mr,
 #if HAVE_PTHREAD
   mr->heap->rwlock_owned = false;
   mr->heap->rwlock = rwlock_pool_get();
-  if (! mr->heap->rwlock) {
-    alloc_free(mr->heap);
-    buf_clean(mr->buf);
-    alloc_free(mr->buf);
-    mr->heap = NULL;
-    mr->buf = NULL;
-    return NULL;
-  }
+  if (! mr->heap->rwlock)
+    goto ko;
   mr->heap->rwlock_owned = true;
 #endif
-  mr->buf_owned = true;
   return mr;
+ ko:
+  marshall_read_clean(mr);
+  *mr = (s_marshall_read) {0};
+  return NULL;
 }
 
 s_marshall_read * marshall_read_integer (s_marshall_read *mr, bool heap,
@@ -2528,7 +2529,10 @@ s_marshall_read * marshall_read_pointer_1 (s_marshall_read *mr,
     env = env_global();
     ident.module = target_type;
     ident.sym = &g_sym_marshall_read;
-    call_init(&call);
+    if (! call_init(&call)) {
+      pcallable_clean(&pcallable);
+      return marshall_read_ht_abort(mr);
+    }
     call.ident = ident;
     call.pcallable = pcallable;
     call.arguments = list_new_pointer
@@ -2558,12 +2562,12 @@ s_marshall_read * marshall_read_pointer_1 (s_marshall_read *mr,
   tmp.id = id;
   env = env_global()->identity_env;
 #if HAVE_PTHREAD
-  mutex_lock(&env->next_pointer_id_mutex);
+  mutex_lock(env->next_pointer_id_mutex);
 #endif
   if (id >= env->next_pointer_id)
     env->next_pointer_id = id + 1;
 #if HAVE_PTHREAD
-  mutex_unlock(&env->next_pointer_id_mutex);
+  mutex_unlock(env->next_pointer_id_mutex);
 #endif
   *dest = tmp;
   return mr;
@@ -2616,7 +2620,10 @@ s_marshall_read * marshall_read_pointer (s_marshall_read *mr,
       err_write_1("\n");
       return marshall_read_ht_abort(mr);
     }
-    call_init(&call);
+    if (! call_init(&call)) {
+      tag_clean(&tag);
+      return marshall_read_ht_abort(mr);
+    }
     call.ident = ident;
     call.arguments = list_new_pointer
       (NULL, &g_sym_MarshallRead, mr, list_new_bool
@@ -3432,11 +3439,12 @@ s_marshall_read * marshall_read_struct (s_marshall_read *mr,
     struct_clean(&tmp);
     return mr;
   }
+#if HAVE_PTHREAD
+  if (! (tmp.mutex = mutex_pool_get()))
+    goto ko;
+#endif
   tmp.ref_count = 1;
   *dest = tmp;
-#if HAVE_PTHREAD
-  mutex_init(&dest->mutex);
-#endif
   return mr;
 ko:
   for (i = 0; i < data_count; i++) {
@@ -3482,11 +3490,12 @@ s_marshall_read * marshall_read_struct_type_1 (s_marshall_read *mr,
     err_puts("marshall_read_struct_type: invalid layout");
     goto ko;
   }
+#if HAVE_PTHREAD
+  if (! (tmp.mutex = mutex_pool_get()))
+    goto ko;
+#endif
   tmp.ref_count = 1;
   *dest = tmp;
-#if HAVE_PTHREAD
-  mutex_init(&dest->mutex);
-#endif
   return mr;
  ko:
   struct_type_clean(&tmp);
@@ -3514,11 +3523,12 @@ s_marshall_read * marshall_read_struct_type (s_marshall_read *mr,
   if (! marshall_read_pcallable(mr, heap, &tmp.clean) ||
       ! marshall_read_struct_type_layout(&tmp, false))
     goto ko;
+#if HAVE_PTHREAD
+  if (! (tmp.mutex = mutex_pool_get()))
+    goto ko;
+#endif
   tmp.ref_count = 1;
   *dest = tmp;
-#if HAVE_PTHREAD
-  mutex_init(&dest->mutex);
-#endif
   return mr;
  ko:
   struct_type_clean(&tmp);
@@ -3760,13 +3770,7 @@ s_marshall_read * marshall_read_tuple (s_marshall_read *mr,
     }
     i++;
   }
-#if HAVE_PTHREAD
-  mutex_clean(&tmp.mutex);
-#endif
   *dest = tmp;
-#if HAVE_PTHREAD
-  mutex_init(&dest->mutex);
-#endif
   return mr;
 }
 
@@ -3897,11 +3901,19 @@ s_marshall_read * marshall_read_var (s_marshall_read *mr,
       ! marshall_read_psym(mr, heap, &tmp.type) ||
       ! marshall_read_bool(mr, heap, &tmp.bound) ||
       (tmp.bound &&
-       ! marshall_read_tag(mr, heap, &tmp.tag)))
+       ! marshall_read_tag(mr, heap, &tmp.tag))) {
+    var_clean(&tmp);
     return NULL;
+  }
+#if HAVE_PTHREAD
+  if (! (tmp.mutex = mutex_pool_get())) {
+    var_clean(&tmp);
+    return NULL;
+  }
+#endif
   env = env_global()->identity_env;
 #if HAVE_PTHREAD
-  mutex_lock(&env->next_var_id_mutex);
+  mutex_lock(env->next_var_id_mutex);
 #endif
   if (new_format) {
     if (tmp.id >= env->next_var_id)
@@ -3910,15 +3922,9 @@ s_marshall_read * marshall_read_var (s_marshall_read *mr,
   else
     tmp.id = env->next_var_id++;
 #if HAVE_PTHREAD
-  mutex_unlock(&env->next_var_id_mutex);
+  mutex_unlock(env->next_var_id_mutex);
 #endif
   tmp.ref_count = 1;
   *dest = tmp;
-#if HAVE_PTHREAD
-  if (! mutex_init(&dest->mutex)) {
-    var_clean(dest);
-    return NULL;
-  }
-#endif
   return mr;
 }

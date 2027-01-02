@@ -1121,7 +1121,7 @@ s_marshall * marshall_facts (s_marshall *m, bool heap, s_facts *facts)
   assert(m);
   assert(facts);
 #if HAVE_PTHREAD
-  rwlock_r(&facts->rwlock);
+  rwlock_r(facts->rwlock);
 #endif
   if (! marshall_1(m, heap, "_KC3FACTS3_") ||
       ! marshall_uw(m, heap, facts->id)) {
@@ -1187,14 +1187,14 @@ s_marshall * marshall_facts (s_marshall *m, bool heap, s_facts *facts)
   str_clean(&after_dump_path);
   str_clean(&path);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return m;
  ko:
   str_clean(&after_dump_path);
   str_clean(&path);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return NULL;
 }
@@ -1211,7 +1211,7 @@ s_marshall * marshall_facts (s_marshall *m, bool heap, s_facts *facts)
   assert(m);
   assert(facts);
 #if HAVE_PTHREAD
-  rwlock_r(&facts->rwlock);
+  rwlock_r(facts->rwlock);
 #endif
   if (! marshall_1(m, heap, "_KC3FACTS_")) {
     err_puts("marshall_facts: marshall_1");
@@ -1297,7 +1297,7 @@ s_marshall * marshall_facts (s_marshall *m, bool heap, s_facts *facts)
     }
   }
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return m;
  ko:
@@ -1306,7 +1306,7 @@ s_marshall * marshall_facts (s_marshall *m, bool heap, s_facts *facts)
   tag_clean(&predicate);
   tag_clean(&object);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return NULL;
 }
@@ -1653,7 +1653,7 @@ s_marshall * marshall_ops (s_marshall *m, bool heap, s_ops *ops)
     return NULL;
   }
 #if HAVE_PTHREAD
-  rwlock_r(&ops->ht.rwlock);
+  rwlock_r(ops->ht.rwlock);
 #endif
   if (! marshall_uw(m, heap, ops->ht.count))
     goto ko;
@@ -1692,12 +1692,12 @@ s_marshall * marshall_ops (s_marshall *m, bool heap, s_ops *ops)
     }
   }
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&ops->ht.rwlock);
+  rwlock_unlock_r(ops->ht.rwlock);
 #endif
   return m;
   ko:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&ops->ht.rwlock);
+  rwlock_unlock_r(ops->ht.rwlock);
 #endif
   return NULL;
 }
@@ -1762,7 +1762,11 @@ s_marshall * marshall_pointer (s_marshall *m, bool heap,
       return NULL;
     }
     ident.sym = &g_sym_marshall;
-    call_init(&call);
+    if (! call_init(&call)) {
+      tag_clean(&tag_read);
+      tag_clean(&tag);
+      return NULL;
+    }
     call.ident = ident;
     call.arguments = list_new_pointer
       (NULL, &g_sym_Marshall, m, list_new_bool

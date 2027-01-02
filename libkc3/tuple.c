@@ -18,6 +18,7 @@
 #include "buf_parse.h"
 #include "env.h"
 #include "io.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "ptuple.h"
 #include "sym.h"
@@ -29,7 +30,7 @@ void tuple_clean (s_tuple *tuple)
   uw i;
   assert(tuple);
 #if HAVE_PTHREAD
-  mutex_clean(&tuple->mutex);
+  mutex_pool_put(&tuple->mutex);
 #endif
   if (tuple->tag) {
     i = tuple->count;
@@ -46,24 +47,24 @@ void tuple_delete (s_tuple *tuple)
     assert(tuple->ref_count == 1);
   else {
 #if HAVE_PTHREAD
-    mutex_lock(&tuple->mutex);
+    mutex_lock(tuple->mutex);
 #endif
     if (tuple->ref_count <= 0) {
       err_puts("tuple_delete: invalid reference count");
       assert(! "tuple_delete: invalid reference count");
 #if HAVE_PTHREAD
-      mutex_unlock(&tuple->mutex);
+      mutex_unlock(tuple->mutex);
 #endif
       return;
     }
     if (--tuple->ref_count) {
 #if HAVE_PTHREAD
-      mutex_unlock(&tuple->mutex);
+      mutex_unlock(tuple->mutex);
 #endif
       return;
     }
 #if HAVE_PTHREAD
-    mutex_unlock(&tuple->mutex);
+    mutex_unlock(tuple->mutex);
 #endif
   }
   tuple_clean(tuple);
@@ -74,6 +75,7 @@ s_tuple * tuple_init (s_tuple *tuple, uw count)
 {
   uw i;
   s_tag *tag;
+  s_tuple tmp = {0};
   assert(tuple);
   if (count < 2 || count > UW_MAX / sizeof(s_tag)) {
     err_puts("tuple_init: invalid count");
@@ -81,15 +83,19 @@ s_tuple * tuple_init (s_tuple *tuple, uw count)
   }
   if (! (tag = alloc(count * sizeof(s_tag))))
     return NULL;
-  tuple->count = count;
-  tuple->tag = tag;
+  tmp.count = count;
+  tmp.tag = tag;
+#if HAVE_PTHREAD
+  if (! (tmp.mutex = mutex_pool_get())) {
+    alloc_free(tag);
+    return NULL;
+  }
+#endif
   i = count;
   while (i--)
-    tag_init(tuple->tag + i);
-  tuple->ref_count = 1;
-#if HAVE_PTHREAD
-  mutex_init(&tuple->mutex);
-#endif
+    tag_init(tmp.tag + i);
+  tmp.ref_count = 1;
+  *tuple = tmp;
   return tuple;
 }
 
@@ -101,7 +107,8 @@ s_tuple * tuple_init_1 (s_tuple *tuple, const char *p)
   assert(tuple);
   assert(p);
   len = strlen(p);
-  buf_init_const(&buf, len, p);
+  if (! buf_init_const(&buf, len, p))
+    return NULL;
   buf.wpos = len;
   r = buf_parse_tuple(&buf, tuple);
   buf_clean(&buf);
@@ -121,9 +128,13 @@ s_tuple * tuple_init_1 (s_tuple *tuple, const char *p)
 
 s_tuple * tuple_init_2 (s_tuple *tuple, s_tag *a, s_tag *b)
 {
-  tuple_init(tuple, 2);
-  tag_init_copy(tuple->tag + 0, a);
-  tag_init_copy(tuple->tag + 1, b);
+  if (! tuple_init(tuple, 2))
+    return NULL;
+  if (! tag_init_copy(tuple->tag + 0, a) ||
+      ! tag_init_copy(tuple->tag + 1, b)) {
+    tuple_clean(tuple);
+    return NULL;
+  }
   return tuple;
 }
 
@@ -184,16 +195,19 @@ s_tuple * tuple_new_ref (s_tuple *tuple)
 {
   assert(tuple);
 #if HAVE_PTHREAD
-  mutex_lock(&tuple->mutex);
+  mutex_lock(tuple->mutex);
 #endif
   if (tuple->ref_count <= 0) {
     err_puts("tuple_new_ref: invalid reference count");
     assert(! "tuple_new_ref: invalid reference count");
+#if HAVE_PTHREAD
+    mutex_unlock(tuple->mutex);
+#endif
     return NULL;
   }
   tuple->ref_count++;
 #if HAVE_PTHREAD
-  mutex_unlock(&tuple->mutex);
+  mutex_unlock(tuple->mutex);
 #endif
   return tuple;
 }

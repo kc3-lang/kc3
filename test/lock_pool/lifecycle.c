@@ -20,6 +20,7 @@
 #if HAVE_PTHREAD
 
 void lock_pool_objects_test (void);
+void lock_pool_owners_test (void);
 
 typedef struct lifecycle_worker {
   s_env env;
@@ -83,6 +84,7 @@ static void test_lifecycle (bool direct)
   s_lifecycle_worker worker = {0};
   CHECK((parent = direct ? env_init(NULL, NULL, NULL) :
                           kc3_init(NULL, NULL, NULL)) != NULL);
+  lock_pool_owners_test();
   module = sym_1("Buf");
   CHECK(env_module_load(parent, module));
   CHECK(sym_type_size(module, &size) == &size && size == sizeof(s_buf));
@@ -100,6 +102,10 @@ static void test_lifecycle (bool direct)
   CHECK(env_global() == &child);
   use_locks(mutex, rwlock);
   CHECK(env_fork_init(&worker.env, &child) == &worker.env);
+  CHECK(worker.env.identity_env == child.identity_env);
+  CHECK(! worker.env.next_facts_id_mutex &&
+        ! worker.env.next_pointer_id_mutex &&
+        ! worker.env.next_var_id_mutex);
   worker.rwlock = rwlock;
   CHECK(pthread_create(&thread, NULL, worker_clean, &worker) == 0);
   CHECK(pthread_join(thread, NULL) == 0);

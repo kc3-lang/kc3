@@ -167,7 +167,7 @@ static void test_sockets (void)
 
 static void test_marshalling (void)
 {
-  s_lock_pool_config config = {0, 3};
+  s_lock_pool_config config = {1, 4};
   s_marshall m;
   s_marshall_read mr;
   uw result;
@@ -178,7 +178,7 @@ static void test_marshalling (void)
   CHECK(marshall_to_str(&m, &str) == &str);
   marshall_clean(&m);
   CHECK(lock_pools_clean());
-  for (config.rwlock_capacity = 0; config.rwlock_capacity < 2;
+  for (config.rwlock_capacity = 0; config.rwlock_capacity < 3;
        config.rwlock_capacity++) {
     CHECK(lock_pools_init(&config));
     CHECK(marshall_init(&m, 1024) == NULL);

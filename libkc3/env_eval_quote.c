@@ -125,7 +125,8 @@ bool env_eval_quote_call (s_env *env, s_call *call, s_tag *dest)
   s_list **tmp_arg_last;
   assert(call);
   assert(dest);
-  call_init(&tmp);
+  if (! call_init(&tmp))
+    return false;
   if (! ident_init_copy(&tmp.ident, &call->ident)) {
     call_clean(&tmp);
     return false;

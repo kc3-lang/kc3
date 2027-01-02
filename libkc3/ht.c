@@ -12,6 +12,7 @@
  */
 #include <stdlib.h>
 #include "alloc.h"
+#include "lock_pool.h"
 #include "assert.h"
 #include "compare.h"
 #include "hash.h"
@@ -38,7 +39,7 @@ bool ht_add_hash (s_ht *ht, s_tag *tag, uw hash)
   assert(ht->size);
   assert(tag);
 #if HAVE_PTHREAD
-  rwlock_w(&ht->rwlock);
+  rwlock_w(ht->rwlock);
 #endif
   item = ht->items + hash % ht->size;
   while (*item && (c = ht->compare(&(*item)->tag, tag)) < 0)
@@ -47,7 +48,7 @@ bool ht_add_hash (s_ht *ht, s_tag *tag, uw hash)
     err_puts("ht_add_hash: ht_item_new");
     assert(! "ht_add_hash: ht_item_new");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&ht->rwlock);
+    rwlock_unlock_w(ht->rwlock);
 #endif
     return false;
   }
@@ -58,7 +59,7 @@ bool ht_add_hash (s_ht *ht, s_tag *tag, uw hash)
   *item = item_new;
   ht->count++;
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&ht->rwlock);
+  rwlock_unlock_w(ht->rwlock);
 #endif
   return true;
 }
@@ -74,8 +75,8 @@ void ht_clean (s_ht *ht)
   }
   alloc_free(ht->items);
 #if HAVE_PTHREAD
-  rwlock_clean(&ht->rwlock);
-  mutex_clean(&ht->ref_count_mutex);
+  rwlock_pool_put(&ht->rwlock);
+  mutex_pool_put(&ht->ref_count_mutex);
 #endif
 }
 
@@ -84,7 +85,7 @@ void ht_empty (s_ht *ht)
   uw i = 0;
   assert(ht);
 #if HAVE_PTHREAD
-  rwlock_w(&ht->rwlock);
+  rwlock_w(ht->rwlock);
 #endif
   while (i < ht->size) {
     while (ht->items[i])
@@ -93,7 +94,7 @@ void ht_empty (s_ht *ht)
   }
   ht->count = 0;
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&ht->rwlock);
+  rwlock_unlock_w(ht->rwlock);
 #endif
 }
 
@@ -106,17 +107,17 @@ void ht_delete (s_ht *ht)
     return;
   }
 #if HAVE_PTHREAD
-  mutex_lock(&ht->ref_count_mutex);
+  mutex_lock(ht->ref_count_mutex);
 #endif
   ht->ref_count--;
   if (ht->ref_count) {
 #if HAVE_PTHREAD
-    mutex_unlock(&ht->ref_count_mutex);
+    mutex_unlock(ht->ref_count_mutex);
 #endif
     return;
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&ht->ref_count_mutex);
+  mutex_unlock(ht->ref_count_mutex);
 #endif
   ht_clean(ht);
   alloc_free(ht);
@@ -133,7 +134,7 @@ s_tag ** ht_get_hash (s_ht *ht, s_tag *key, uw hash, s_tag **dest)
   sw c = -1;
   s_list *item;
 #if HAVE_PTHREAD
-  rwlock_r(&ht->rwlock);
+  rwlock_r(ht->rwlock);
 #endif
   item = ht->items[hash % ht->size];
   while (item && (c = ht->compare(&item->tag, key)) < 0)
@@ -141,12 +142,12 @@ s_tag ** ht_get_hash (s_ht *ht, s_tag *key, uw hash, s_tag **dest)
   if (item && ! c) {
     *dest = &item->tag;
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&ht->rwlock);
+    rwlock_unlock_r(ht->rwlock);
 #endif
     return dest;
   }
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&ht->rwlock);
+  rwlock_unlock_r(ht->rwlock);
 #endif
   return NULL;
 }
@@ -158,13 +159,13 @@ bool ht_has (s_ht *ht, s_tag *key)
   s_list *item;
   hash = ht->hash(key);
 #if HAVE_PTHREAD
-  rwlock_r(&ht->rwlock);
+  rwlock_r(ht->rwlock);
 #endif
   item = ht->items[hash % ht->size];
   while (item && (c = ht->compare(&item->tag, key)) < 0)
     item = list_next(item);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&ht->rwlock);
+  rwlock_unlock_r(ht->rwlock);
 #endif
   return item && ! c;
 }
@@ -188,8 +189,12 @@ s_ht * ht_init (s_ht *ht, const s_sym *type, uw size)
   ht->hash = hash_tag;
   ht->ref_count = 1;
 #if HAVE_PTHREAD
-  rwlock_init(&ht->rwlock);
-  mutex_init(&ht->ref_count_mutex);
+  if (! (ht->rwlock = rwlock_pool_get()) ||
+      ! (ht->ref_count_mutex = mutex_pool_get())) {
+    ht_clean(ht);
+    *ht = (s_ht) {0};
+    return NULL;
+  }
 #endif
   return ht;
 }
@@ -242,11 +247,11 @@ s_ht * ht_new_ref (s_ht *src)
     return NULL;
   }
 #if HAVE_PTHREAD
-  mutex_lock(&src->ref_count_mutex);
+  mutex_lock(src->ref_count_mutex);
 #endif
   src->ref_count++;
 #if HAVE_PTHREAD
-  mutex_unlock(&src->ref_count_mutex);
+  mutex_unlock(src->ref_count_mutex);
 #endif
   return src;
 }

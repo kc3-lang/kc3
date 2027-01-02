@@ -801,7 +801,7 @@ TEST_CASE(facts_transaction_remote)
   TEST_EQ(facts_count(&facts), 1);
   TEST_EQ(facts.transaction, NULL);
 #if HAVE_PTHREAD
-  TEST_EQ(facts.rwlock.count, 0);
+  TEST_EQ(facts.rwlock->count, 0);
 #endif
   facts.connections = NULL;
 #ifdef NDEBUG
@@ -809,7 +809,7 @@ TEST_CASE(facts_transaction_remote)
   TEST_EQ(facts_transaction_start(&facts, &transaction), NULL);
   TEST_EQ(facts.transaction, NULL);
 #if HAVE_PTHREAD
-  TEST_EQ(facts.rwlock.count, 0);
+  TEST_EQ(facts.rwlock->count, 0);
 #endif
   facts.next_id = 2;
 #endif
@@ -967,7 +967,7 @@ TEST_CASE(facts_log_write_error)
     TEST_EQ(facts_transaction_start(&facts, &transaction), NULL);
     TEST_EQ(g_facts_test_flush_calls, 1);
 #if HAVE_PTHREAD
-    TEST_EQ(facts.rwlock.count, 0);
+    TEST_EQ(facts.rwlock->count, 0);
 #endif
     facts_clean(&facts);
     TEST_EQ(g_facts_test_flush_calls, 1);

@@ -101,7 +101,7 @@ s_facts * facts_transaction_end (s_facts *facts,
   }
   facts->transaction = facts_transaction_clean(transaction);
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return ok ? facts : NULL;
 }
@@ -163,7 +163,7 @@ s_facts * facts_transaction_rollback
     }
     facts->transaction = facts_transaction_clean(t);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     if (t == transaction)
       return facts;
@@ -181,20 +181,20 @@ s_facts * facts_transaction_start (s_facts *facts,
   assert(facts);
   assert(transaction);
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock))
+  if (! rwlock_w(facts->rwlock))
     return NULL;
 #endif
   if (facts->log && facts->log->failed) {
     err_puts("facts_transaction_start: log failed");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
   if (facts_connection_get_master(facts)) {
     err_puts("facts_transaction_start: remote master is not supported");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -202,7 +202,7 @@ s_facts * facts_transaction_start (s_facts *facts,
     err_puts("facts_next_id: id exhausted");
     assert(! "facts_next_id: id exhausted");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }

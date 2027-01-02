@@ -342,12 +342,12 @@ bool sym_has_reserved_characters (const s_sym *sym)
   return false;
 }
 
-void sym_init_g_sym (void)
+bool sym_init_g_sym (void)
 {
   if (g_sym_ht)
-    return;
+    return true;
   if (! (g_sym_ht = sym_ht_new(0))) {
-    abort();
+    return false;
   }
   sym_register(&g_sym___DIR__, NULL);
   sym_register(&g_sym___FILE__, NULL);
@@ -500,6 +500,7 @@ void sym_init_g_sym (void)
   sym_register(&g_sym_tmp_filename_prefix, NULL);
   sym_register(&g_sym_tmp_filename_random_length, NULL);
   sym_register(&g_sym_tmp_path, NULL);
+  return true;
 }
 
 bool sym_is_array_type (const s_sym *sym)

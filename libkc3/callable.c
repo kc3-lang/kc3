@@ -18,6 +18,7 @@
 #include "env.h"
 #include "fn.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "tag.h"
 
@@ -57,8 +58,8 @@ void callable_delete (s_callable *callable)
     }
   }
 #if HAVE_PTHREAD
-  if (callable->mutex.ready)
-    mutex_lock(&callable->mutex);
+  if (callable->mutex)
+    mutex_lock(callable->mutex);
 #endif
   if (env_global()->pass_by_copy)
     assert(callable->ref_count == 1);
@@ -77,9 +78,9 @@ void callable_delete (s_callable *callable)
   case CALLABLE_VOID:                                break;
   }
 #if HAVE_PTHREAD
-  if (callable->mutex.ready) {
-    mutex_unlock(&callable->mutex);
-    mutex_clean(&callable->mutex);
+  if (callable->mutex) {
+    mutex_unlock(callable->mutex);
+    mutex_pool_put(&callable->mutex);
   }
 #endif
   if (env_cleaning(false)) {
@@ -99,7 +100,8 @@ void callable_delete (s_callable *callable)
   return;
  clean:
 #if HAVE_PTHREAD
-  mutex_unlock(&callable->mutex);
+  if (callable->mutex)
+    mutex_unlock(callable->mutex);
 #endif
   return;
 }
@@ -111,7 +113,10 @@ s_callable * callable_new (void)
     return NULL;
   callable->ref_count = 1;
 #if HAVE_PTHREAD
-  mutex_init(&callable->mutex);
+  if (! (callable->mutex = mutex_pool_get())) {
+    alloc_free(callable);
+    return NULL;
+  }
 #endif
   return callable;
 }
@@ -121,8 +126,7 @@ s_callable * callable_new_copy (s_callable *src)
   s_callable *tmp;
   if (! (tmp = callable_new()))
     return NULL;
-  tmp->type = src->type;
-  switch (tmp->type) {
+  switch (src->type) {
   case CALLABLE_CFN:
     if (! cfn_init_copy(&tmp->data.cfn, &src->data.cfn))
       goto ko;
@@ -134,6 +138,7 @@ s_callable * callable_new_copy (s_callable *src)
   case CALLABLE_VOID:
     break;
   }
+  tmp->type = src->type;
   return tmp;
  ko:
   callable_delete(tmp);
@@ -144,7 +149,7 @@ s_callable * callable_new_ref (s_callable *callable)
 {
   assert(callable);
 #if HAVE_PTHREAD
-  mutex_lock(&callable->mutex);
+  mutex_lock(callable->mutex);
 #endif
   if (callable->ref_count <= 0) {
     err_puts("callable_new_ref: invalid reference count");
@@ -153,7 +158,7 @@ s_callable * callable_new_ref (s_callable *callable)
   }
   callable->ref_count++;
 #if HAVE_PTHREAD
-  mutex_unlock(&callable->mutex);
+  mutex_unlock(callable->mutex);
 #endif
   return callable;
 }

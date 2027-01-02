@@ -21,6 +21,7 @@
 #include "kc3_main.h"
 #include "list.h"
 #include "map.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "pfacts.h"
 #include "pointer.h"
@@ -154,7 +155,7 @@ void struct_clean (s_struct *s)
   env = env_global();
   assert(env);
 #if HAVE_PTHREAD
-  mutex_clean(&s->mutex);
+  mutex_pool_put(&s->mutex);
 #endif
   if (s->pstruct_type && s->data) {
     if (s->pstruct_type->clean) {
@@ -217,24 +218,24 @@ void struct_delete (s_struct *s)
     assert(s->ref_count == 1);
   else {
 #if HAVE_PTHREAD
-    mutex_lock(&s->mutex);
+    mutex_lock(s->mutex);
 #endif
     if (s->ref_count <= 0) {
       err_puts("struct_delete: invalid reference count");
       assert(! "struct_delete: invalid reference count");
 #if HAVE_PTHREAD
-      mutex_unlock(&s->mutex);
+      mutex_unlock(s->mutex);
 #endif
       return;
     }
     if (--s->ref_count) {
 #if HAVE_PTHREAD
-      mutex_unlock(&s->mutex);
+      mutex_unlock(s->mutex);
 #endif
       return;
     }
 #if HAVE_PTHREAD
-    mutex_unlock(&s->mutex);
+    mutex_unlock(s->mutex);
 #endif
   }
   struct_clean(s);
@@ -357,14 +358,17 @@ s_struct * struct_init (s_struct *s, const s_sym *module)
   }
   s->ref_count = 1;
 #if HAVE_PTHREAD
-  mutex_init(&s->mutex);
+  if (! (s->mutex = mutex_pool_get())) {
+    struct_clean(s);
+    return NULL;
+  }
 #endif
   return s;
 }
 
 s_struct * struct_init_copy (s_struct *s, s_struct *src)
 {
-  uw i;
+  uw i = 0;
   s_tag *key = NULL;
   const s_sym *type;
   s_tag *value = NULL;
@@ -410,10 +414,24 @@ s_struct * struct_init_copy (s_struct *s, s_struct *src)
     }
   }
 #if HAVE_PTHREAD
-  mutex_init(&s->mutex);
+  if (! (s->mutex = mutex_pool_get()))
+    goto ko;
 #endif
   return s;
  ko:
+  if (s->data) {
+    while (i) {
+      i--;
+      key = s->pstruct_type->map.key + i;
+      value = s->pstruct_type->map.value + i;
+      if (key->data.td_psym->str.ptr.p_pchar[0] != '_' &&
+          tag_type_var(value, &type))
+        data_clean(type, (s8 *) s->data +
+                    s->pstruct_type->offset[i]);
+    }
+    alloc_free(s->data);
+    s->data = NULL;
+  }
   struct_clean(s);
   return NULL;
 }
@@ -485,12 +503,15 @@ s_struct * struct_init_with_data (s_struct *s, const s_sym *module,
   *s = (s_struct) {0};
   if (! pstruct_type_init_copy(&s->pstruct_type, &st))
     return NULL;
-  s->data = data;
-  s->free_data = free_data;
   s->ref_count = 1;
 #if HAVE_PTHREAD
-  mutex_init(&s->mutex);
+  if (! (s->mutex = mutex_pool_get())) {
+    struct_clean(s);
+    return NULL;
+  }
 #endif
+  s->data = data;
+  s->free_data = free_data;
   return s;
 }
 
@@ -503,7 +524,10 @@ s_struct * struct_init_with_type (s_struct *s, s_struct_type *st)
     return NULL;
   s->ref_count = 1;
 #if HAVE_PTHREAD
-  mutex_init(&s->mutex);
+  if (! (s->mutex = mutex_pool_get())) {
+    struct_clean(s);
+    return NULL;
+  }
 #endif
   return s;
 }
@@ -539,16 +563,19 @@ s_struct * struct_new_ref (s_struct *s)
 {
   assert(s);
 #if HAVE_PTHREAD
-  mutex_lock(&s->mutex);
+  mutex_lock(s->mutex);
 #endif
   if (s->ref_count <= 0) {
     err_puts("struct_new_ref: invalid reference count");
     assert(! "struct_new_ref: invalid reference count");
+#if HAVE_PTHREAD
+    mutex_unlock(s->mutex);
+#endif
     return NULL;
   }
   s->ref_count++;
 #if HAVE_PTHREAD
-  mutex_unlock(&s->mutex);
+  mutex_unlock(s->mutex);
 #endif
   return s;
 }

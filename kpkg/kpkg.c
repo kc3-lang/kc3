@@ -27,7 +27,8 @@ int main (int argc, char **argv)
   env = env_global();
   assert(env);
   module = sym_1("Kpkg");
-  call_init(&call);
+  if (! call_init(&call))
+    goto clean;
   call.ident.module = module;
   call.ident.sym = sym_1("main");
   if (! env_module_has_ident(env, module, &call.ident, &b)) {

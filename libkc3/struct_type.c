@@ -18,6 +18,7 @@
 #include "env.h"
 #include "list.h"
 #include "map.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "pcallable.h"
 #include "struct.h"
@@ -42,7 +43,7 @@ void struct_type_clean (s_struct_type *st)
   if (st->clean)
     callable_delete(st->clean);
 #if HAVE_PTHREAD
-  mutex_clean(&st->mutex);
+  mutex_pool_put(&st->mutex);
 #endif
 }
 
@@ -108,7 +109,7 @@ void struct_type_delete (s_struct_type *st)
     assert(st->ref_count == 1);
   else {
 #if HAVE_PTHREAD
-    mutex_lock(&st->mutex);
+    mutex_lock(st->mutex);
 #endif
     if (st->ref_count <= 0) {
       err_puts("struct_type_delete: invalid reference count");
@@ -117,12 +118,12 @@ void struct_type_delete (s_struct_type *st)
     }
     if (--st->ref_count) {
 #if HAVE_PTHREAD
-      mutex_unlock(&st->mutex);
+      mutex_unlock(st->mutex);
 #endif
       return;
     }
 #if HAVE_PTHREAD
-    mutex_unlock(&st->mutex);
+    mutex_unlock(st->mutex);
 #endif
   }
   struct_type_clean(st);
@@ -222,8 +223,11 @@ s_struct_type * struct_type_init (s_struct_type *st,
         alloc_free(st->offset);
         return NULL;
       }
-      tag_init_copy(st->map.key + i,   tuple->tag + 0);
-      tag_init_copy(st->map.value + i, tuple->tag + 1);
+      if (! tag_init_copy(st->map.key + i, tuple->tag) ||
+          ! tag_init_copy(st->map.value + i, tuple->tag + 1)) {
+        struct_type_clean(st);
+        return NULL;
+      }
       if (! tag_alignment(st->map.value + i, &align)) {
         map_clean(&st->map);
         alloc_free(st->offset);
@@ -247,7 +251,10 @@ s_struct_type * struct_type_init (s_struct_type *st,
   }
   st->ref_count = 1;
 #if HAVE_PTHREAD
-  mutex_init(&st->mutex);
+  if (! (st->mutex = mutex_pool_get())) {
+    struct_type_clean(st);
+    return NULL;
+  }
 #endif
   return st;
 }
@@ -280,7 +287,10 @@ s_struct_type * struct_type_init_copy (s_struct_type *st,
   st->size = src->size;
   st->ref_count = 1;
 #if HAVE_PTHREAD
-  mutex_init(&st->mutex);
+  if (! (st->mutex = mutex_pool_get())) {
+    struct_type_clean(st);
+    return NULL;
+  }
 #endif
   return st;
  ko:
@@ -340,19 +350,19 @@ s_struct_type * struct_type_new_ref (s_struct_type *st)
 {
   assert(st);
 #if HAVE_PTHREAD
-  mutex_lock(&st->mutex);
+  mutex_lock(st->mutex);
 #endif
   if (st->ref_count <= 0) {
     err_puts("struct_type_new_ref: invalid reference count");
     assert(! "struct_type_new_ref: invalid reference count");
 #if HAVE_PTHREAD
-    mutex_unlock(&st->mutex);
+    mutex_unlock(st->mutex);
 #endif
     return NULL;
   }
   st->ref_count++;
 #if HAVE_PTHREAD
-  mutex_unlock(&st->mutex);
+  mutex_unlock(st->mutex);
 #endif
   return st;
 }

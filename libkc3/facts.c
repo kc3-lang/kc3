@@ -44,6 +44,7 @@
 #include "log.h"
 #include "marshall.h"
 #include "marshall_read.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "primehash.h"
 #include "rwlock.h"
@@ -543,13 +544,13 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
   if (fact->id == UW_MAX)
     return NULL;
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock))
+  if (! rwlock_w(facts->rwlock))
     return NULL;
 #endif
   if (facts->log && facts->log->failed &&
       (! facts->transaction || ! facts->transaction->rolling_back)) {
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -558,7 +559,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
     err_puts("facts_add_fact_id: facts_ref_tag subject");
     assert(! "facts_add_fact_id: facts_ref_tag subject");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -568,7 +569,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
     assert(! "facts_add_fact_id: facts_ref_tag predicate");
     facts_unref_tag(facts, tmp.subject);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -579,7 +580,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
     facts_unref_tag(facts, tmp.subject);
     facts_unref_tag(facts, tmp.predicate);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -589,7 +590,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
     facts_unref_tag(facts, tmp.predicate);
     facts_unref_tag(facts, tmp.object);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return &item->data;
   }
@@ -663,7 +664,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
     facts->transaction->log = action;
   }
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return f;
  ko:
@@ -672,7 +673,7 @@ s_fact * facts_add_fact_id (s_facts *facts, s_fact *fact)
   facts_unref_tag(facts, tmp.predicate);
   facts_unref_tag(facts, tmp.object);
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return NULL;
 }
@@ -687,13 +688,13 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
   assert(facts);
   assert(fact);
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock))
+  if (! rwlock_w(facts->rwlock))
     return NULL;
 #endif
   if (facts->log && facts->log->failed &&
       (! facts->transaction || ! facts->transaction->rolling_back)) {
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -702,7 +703,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
     err_puts("facts_add_fact_local: facts_ref_tag subject");
     assert(! "facts_add_fact_local: facts_ref_tag subject");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -712,7 +713,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
     assert(! "facts_add_fact_local: facts_ref_tag predicate");
     facts_unref_tag(facts, tmp.subject);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -723,7 +724,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
     facts_unref_tag(facts, tmp.subject);
     facts_unref_tag(facts, tmp.predicate);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -733,7 +734,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
     facts_unref_tag(facts, tmp.predicate);
     facts_unref_tag(facts, tmp.object);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return &item->data;
   }
@@ -808,7 +809,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
   if (! facts->transaction && facts->connections)
     facts_broadcast_add(facts, &tmp);
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return f;
  ko:
@@ -817,7 +818,7 @@ s_fact * facts_add_fact_local (s_facts *facts, s_fact *fact)
   facts_unref_tag(facts, tmp.predicate);
   facts_unref_tag(facts, tmp.object);
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return NULL;
 }
@@ -891,8 +892,8 @@ void facts_clean (s_facts *facts)
   set_clean__tag(&facts->tags);
   str_clean(&facts->secret);
 #if HAVE_PTHREAD
-  rwlock_clean(&facts->rwlock);
-  mutex_clean(&facts->ref_count_mutex);
+  rwlock_pool_put(&facts->rwlock);
+  mutex_pool_put(&facts->ref_count_mutex);
 #endif
 }
 
@@ -1044,7 +1045,7 @@ void facts_delete (s_facts *facts)
      releasing a caller reference; facts_opened_remove() releases the
      memoized reference when the entry is explicitly removed. */
 #if HAVE_PTHREAD
-  mutex_lock(&facts->ref_count_mutex);
+  mutex_lock(facts->ref_count_mutex);
 #endif
   if (facts->ref_count <= 0) {
     err_puts("facts_delete: invalid reference count");
@@ -1063,12 +1064,12 @@ void facts_delete (s_facts *facts)
   }
   if (facts->ref_count) {
 #if HAVE_PTHREAD
-    mutex_unlock(&facts->ref_count_mutex);
+    mutex_unlock(facts->ref_count_mutex);
 #endif
     return;
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&facts->ref_count_mutex);
+  mutex_unlock(facts->ref_count_mutex);
 #endif
   facts_clean(facts);
   alloc_free(facts);
@@ -1094,7 +1095,7 @@ sw facts_dump (s_facts *facts, s_buf *buf)
     return r;
   result += r;
 #if HAVE_PTHREAD
-  rwlock_r(&facts->rwlock);
+  rwlock_r(facts->rwlock);
 #endif
   facts_with_0_id(facts, &cursor, subject.data.td_pvar, predicate.data.td_pvar,
                   object.data.td_pvar);
@@ -1123,7 +1124,7 @@ sw facts_dump (s_facts *facts, s_buf *buf)
   tag_clean(&predicate);
   tag_clean(&object);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return r;
 }
@@ -1179,7 +1180,7 @@ sw facts_dump_binary (s_facts *facts, s_buf *buf)
   if (! marshall_init(&m, BUF_SIZE))
     return -1;
 #if HAVE_PTHREAD
-  rwlock_r(&facts->rwlock);
+  rwlock_r(facts->rwlock);
 #endif
   facts_with_0_id(facts, &cursor, subject.data.td_pvar, predicate.data.td_pvar,
                   object.data.td_pvar);
@@ -1202,7 +1203,7 @@ sw facts_dump_binary (s_facts *facts, s_buf *buf)
   tag_clean(&predicate);
   tag_clean(&object);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   marshall_clean(&m);
   return r;
@@ -1249,7 +1250,7 @@ s_fact ** facts_find_fact (s_facts *facts, const s_fact *fact,
   assert(facts);
   assert(fact);
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock))
+  if (! rwlock_r(facts->rwlock))
     return NULL;
 #endif
   if (! facts_find_tag(facts, fact->subject, &f.subject)) {
@@ -1273,12 +1274,12 @@ s_fact ** facts_find_fact (s_facts *facts, const s_fact *fact,
       (item = set_get__fact(&facts->facts, &f)))
     *dest = &item->data;
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return dest;
  clean:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return NULL;
 }
@@ -1297,14 +1298,14 @@ s_tag ** facts_find_tag (s_facts *facts, s_tag *tag, s_tag **dest)
   assert(facts);
   assert(tag);
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock))
+  if (! rwlock_r(facts->rwlock))
     return NULL;
 #endif
   *dest = NULL;
   if ((item = set_get__tag(&facts->tags, tag)))
     *dest = &item->data;
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   return dest;
 }
@@ -1316,42 +1317,68 @@ s_facts * facts_init (s_facts *facts)
   const double spacing = 2.7;
   assert(facts);
   *facts = (s_facts) {0};
+#if HAVE_PTHREAD
+  if (! (facts->rwlock = rwlock_pool_get()) ||
+      ! (facts->ref_count_mutex = mutex_pool_get()))
+    goto ko;
+#endif
   env = env_global()->identity_env;
 #if HAVE_PTHREAD
-  mutex_lock(&env->next_facts_id_mutex);
+  mutex_lock(env->next_facts_id_mutex);
 #endif
   facts->id = env->next_facts_id++;
 #if HAVE_PTHREAD
-  mutex_unlock(&env->next_facts_id_mutex);
+  mutex_unlock(env->next_facts_id_mutex);
 #endif
-  set_init__tag(&facts->tags, 1024);
-  set_init__fact(&facts->facts, 1024);
+  if (! set_init__tag(&facts->tags, 1024) ||
+      ! set_init__fact(&facts->facts, 1024))
+    goto ko;
   // id index
   facts->index = skiplist_new__fact(max_height, spacing);
-  assert(facts->index);
+  if (! facts->index)
+    goto ko;
   facts->index->compare = compare_fact_id;
   // spo index
   facts->index_spo = skiplist_new__fact(max_height, spacing);
-  assert(facts->index_spo);
+  if (! facts->index_spo)
+    goto ko;
   facts->index_spo->compare = compare_fact_spo;
   // pos index
   facts->index_pos = skiplist_new__fact(max_height, spacing);
-  assert(facts->index_pos);
+  if (! facts->index_pos)
+    goto ko;
   facts->index_pos->compare = compare_fact_pos;
   // osp index
   facts->index_osp = skiplist_new__fact(max_height, spacing);
-  assert(facts->index_osp);
+  if (! facts->index_osp)
+    goto ko;
   facts->index_osp->compare = compare_fact_osp;
   // sp pattern index
   facts->index_sp = facts_index_sp_new(FACTS_INDEX_SP_INITIAL_SIZE);
-  assert(facts->index_sp);
+  if (! facts->index_sp)
+    goto ko;
   facts->next_id = 1;
   facts->ref_count = 1;
-#if HAVE_PTHREAD
-  rwlock_init(&facts->rwlock);
-  mutex_init(&facts->ref_count_mutex);
-#endif
   return facts;
+ ko:
+  if (facts->index_sp)
+    facts_index_sp_delete(facts->index_sp);
+  if (facts->index)
+    skiplist_delete__fact(facts->index);
+  if (facts->index_spo)
+    skiplist_delete__fact(facts->index_spo);
+  if (facts->index_pos)
+    skiplist_delete__fact(facts->index_pos);
+  if (facts->index_osp)
+    skiplist_delete__fact(facts->index_osp);
+  set_clean__fact(&facts->facts);
+  set_clean__tag(&facts->tags);
+#if HAVE_PTHREAD
+  rwlock_pool_put(&facts->rwlock);
+  mutex_pool_put(&facts->ref_count_mutex);
+#endif
+  *facts = (s_facts) {0};
+  return NULL;
 }
 
 sw facts_load (s_facts *facts, s_buf *buf, const s_str *path)
@@ -1380,7 +1407,7 @@ sw facts_load (s_facts *facts, s_buf *buf, const s_str *path)
   }
   result += r;
 #if HAVE_PTHREAD
-  rwlock_w(&facts->rwlock);
+  rwlock_w(facts->rwlock);
 #endif
   while (1) {
     id = 0;
@@ -1478,12 +1505,12 @@ sw facts_load (s_facts *facts, s_buf *buf, const s_str *path)
     err_write_1(": OK\n");
   }
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return result;
  ko:
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return -1;
 }
@@ -1511,7 +1538,7 @@ sw facts_load_binary (s_facts *facts, const s_str *path)
     goto ko;
   }
 #if HAVE_PTHREAD
-  rwlock_w(&facts->rwlock);
+  rwlock_w(facts->rwlock);
 #endif
   i = 0;
   while (1) {
@@ -1559,7 +1586,7 @@ sw facts_load_binary (s_facts *facts, const s_str *path)
     }
   }
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   result = marshall_read_size(&mr);
   marshall_read_clean(&mr);
@@ -1571,7 +1598,7 @@ sw facts_load_binary (s_facts *facts, const s_str *path)
   return result;
  ko_unlock:
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
  ko:
   marshall_read_clean(&mr);
@@ -1714,7 +1741,7 @@ s_facts * facts_new_ref (s_facts *src)
 {
   assert(src);
 #if HAVE_PTHREAD
-  mutex_lock(&src->ref_count_mutex);
+  mutex_lock(src->ref_count_mutex);
 #endif
   if (src->ref_count <= 0) {
     err_puts("facts_new_ref: invalid reference count");
@@ -1732,7 +1759,7 @@ s_facts * facts_new_ref (s_facts *src)
     err_write_1("\n");
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&src->ref_count_mutex);
+  mutex_unlock(src->ref_count_mutex);
 #endif
   return src;
 }
@@ -2448,7 +2475,7 @@ static bool * facts_remove_fact_internal (s_facts *facts,
   assert(facts);
   assert(fact);
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock))
+  if (! rwlock_w(facts->rwlock))
     return NULL;
 #endif
   if (event_id && (*event_id == UW_MAX || facts->transaction))
@@ -2460,7 +2487,7 @@ static bool * facts_remove_fact_internal (s_facts *facts,
     err_puts("facts_remove_fact_local: facts_find_fact");
     assert(! "facts_remove_fact_local: facts_find_fact");
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     return NULL;
   }
@@ -2560,7 +2587,7 @@ static bool * facts_remove_fact_internal (s_facts *facts,
   if (event_id && id >= facts->next_id)
     facts->next_id = id + 1;
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return dest;
  ko:
@@ -2570,7 +2597,7 @@ static bool * facts_remove_fact_internal (s_facts *facts,
   }
   fact_action_delete_all(action);
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return NULL;
 }
@@ -2618,7 +2645,7 @@ bool * facts_remove_fact_tags (s_facts *facts, s_tag *subject,
     return facts_remove_fact(facts, &fact, dest);
   }
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock))
+  if (! rwlock_w(facts->rwlock))
     return NULL;
 #endif
   if (! facts_with_tags(facts, &cursor, subject, predicate, object))
@@ -2653,13 +2680,13 @@ bool * facts_remove_fact_tags (s_facts *facts, s_tag *subject,
   if (! facts_transaction_end(facts, &transaction))
     goto error_unlock;
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   *dest = true;
   return dest;
  error_unlock:
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   err_puts("facts_remove_fact_tags: cursor path failed");
   return NULL;
@@ -2689,7 +2716,7 @@ s_fact * facts_replace_tags (s_facts *facts, s_tag *subject,
   assert(object);
   tag_init_pvar(&pvar, &g_sym_Tag);
 #if HAVE_PTHREAD
-  if (! rwlock_w(&facts->rwlock)) {
+  if (! rwlock_w(facts->rwlock)) {
     tag_clean(&pvar);
     return NULL;
   }
@@ -2697,7 +2724,7 @@ s_fact * facts_replace_tags (s_facts *facts, s_tag *subject,
   if (! facts_with_tags(facts, &cursor, subject,
                         predicate, &pvar)) {
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     err_puts("facts_replace_tags: facts_with_tags");
     assert(! "facts_replace_tags: facts_with_tags");
@@ -2705,7 +2732,7 @@ s_fact * facts_replace_tags (s_facts *facts, s_tag *subject,
   }
   if (! facts_cursor_next(&cursor, &fact)) {
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     err_puts("facts_replace_tags: facts_cursor_next 1");
     assert(! "facts_replace_tags: facts_cursor_next 1");
@@ -2718,7 +2745,7 @@ s_fact * facts_replace_tags (s_facts *facts, s_tag *subject,
     list->tag.data.td_fact = *fact;
     if (! facts_cursor_next(&cursor, &fact)) {
 #if HAVE_PTHREAD
-      rwlock_unlock_w(&facts->rwlock);
+      rwlock_unlock_w(facts->rwlock);
 #endif
       err_puts("facts_replace_tags: facts_cursor_next 2");
       assert(! "facts_replace_tags: facts_cursor_next 2");
@@ -2731,7 +2758,7 @@ s_fact * facts_replace_tags (s_facts *facts, s_tag *subject,
   if (! facts_transaction_start(facts, &transaction)) {
     list_delete_all(list);
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&facts->rwlock);
+    rwlock_unlock_w(facts->rwlock);
 #endif
     goto clean;
   }
@@ -2757,14 +2784,14 @@ s_fact * facts_replace_tags (s_facts *facts, s_tag *subject,
   if (! facts_transaction_end(facts, &transaction))
     fact = NULL;
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
   return fact;
  rollback:
   facts_transaction_rollback(facts, &transaction);
   list_delete_all(list);
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&facts->rwlock);
+  rwlock_unlock_w(facts->rwlock);
 #endif
  clean:
   tag_clean(&pvar);

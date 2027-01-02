@@ -1531,8 +1531,8 @@ TEST_CASE(marshall_facts_error_rwlock)
   TEST_EQ(facts_init(&facts), &facts);
   TEST_EQ(marshall_init(&m, 64), &m);
   TEST_ASSERT(! marshall_facts(&m, false, &facts));
-  r = pthread_rwlock_trywrlock(&facts.rwlock.rwlock);
-  pthread_rwlock_unlock(&facts.rwlock.rwlock);
+  r = pthread_rwlock_trywrlock(&facts.rwlock->rwlock);
+  pthread_rwlock_unlock(&facts.rwlock->rwlock);
   TEST_EQ(r, 0);
   marshall_clean(&m);
   facts_clean(&facts);

@@ -183,7 +183,7 @@ extern const s_sym g_sym_tmp_filename_random_length;
 extern const s_sym g_sym_tmp_path;
 
 p_sym   sym_1 (const char *p);
-void    sym_init_g_sym (void);
+bool    sym_init_g_sym (void);
 bool    sym_register (p_sym sym, s_sym *free_sym);
 
 /* Heap-allocation functions, call sym_delete_all at exit. */

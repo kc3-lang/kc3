@@ -20,6 +20,7 @@
 #include "facts_spec.h"
 #include "facts_with.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "pvar.h"
 #include "sym.h"
@@ -42,13 +43,10 @@ s_facts_with_cursor * facts_with (s_facts *facts,
     cursor->levels = alloc(facts_count *
                            sizeof(s_facts_with_cursor_level));
     if (! cursor->levels)
-      return NULL;
+      goto ko;
     cursor->spec = facts_spec_new_expand(spec);
-    if (! cursor->spec) {
-      alloc_free(cursor->levels);
-      cursor->levels = NULL;
-      return NULL;
-    }
+    if (! cursor->spec)
+      goto ko;
     if (false) {
       err_write_1("facts_with: spec = ");
       err_inspect_facts_spec(spec);
@@ -59,9 +57,15 @@ s_facts_with_cursor * facts_with (s_facts *facts,
     /* facts_spec_sort(cursor->spec); */
   }
 #if HAVE_PTHREAD
-  mutex_init(&cursor->mutex);
+  if (! (cursor->mutex = mutex_pool_get()))
+    goto ko;
 #endif
   return cursor;
+ ko:
+  alloc_free(cursor->spec);
+  alloc_free(cursor->levels);
+  *cursor = (s_facts_with_cursor) {0};
+  return NULL;
 }
 
 s_facts_cursor * facts_with_0 (s_facts *facts,

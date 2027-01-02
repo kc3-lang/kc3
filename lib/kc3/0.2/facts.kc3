@@ -29,15 +29,16 @@ defmodule Facts do
              log: (Ptr) 0,
              connections: (Ptr) 0,
              remove_log: (Ptr) 0,
+             id: (Uw) 0,
              next_id: (Uw) 0,
              priority: (U8) 0,
              secret: "",
-             rwlock: %Rwlock{},
+             rwlock: (Ptr) 0,
              server_count: (Uw) 0,
              shutting_down: false,
              transaction: (Ptr) 0,
              ref_count: (Sw) 0,
-             ref_count_mutex: %Mutex{}]
+             ref_count_mutex: (Ptr) 0]
 
   def accept = cfn Facts "kc3_facts_accept" (Facts, Socket, TLS*)
 

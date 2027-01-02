@@ -569,7 +569,7 @@ struct struct_ {
   bool free_data;
   void *data;
   s_tag *tag;
-  s_mutex mutex;
+  s_mutex *mutex;
   sw ref_count;
 };
 
@@ -578,7 +578,7 @@ struct sym_ht {
   uw              collisions;
   uw              size_exp;
   s_sym_ht_item **item;
-  s_rwlock        rwlock;
+  s_rwlock        *rwlock;
 };
 
 struct sym_ht_item {
@@ -608,7 +608,7 @@ struct tls_buf {
 struct tuple {
   uw count;
   s_tag *tag;
-  s_mutex mutex;
+  s_mutex *mutex;
   sw ref_count;
 };
 
@@ -678,11 +678,11 @@ struct ht {
   uw           count;
   uw        (* hash) (s_tag *tag);
   s_list     **items;
-  s_rwlock     rwlock;
+  s_rwlock     *rwlock;
   uw           size;
   const s_sym *type;
   sw           ref_count;
-  s_mutex      ref_count_mutex;
+  s_mutex      *ref_count_mutex;
 };
 
 struct ident {
@@ -722,7 +722,7 @@ struct struct_type {
   uw size;
   p_callable clean;
   bool must_clean;
-  s_mutex mutex;
+  s_mutex *mutex;
   sw ref_count;
 };
 
@@ -737,7 +737,7 @@ struct call {
   s_ident ident;
   s_list *arguments;
   p_callable pcallable;
-  s_mutex mutex;
+  s_mutex *mutex;
   sw ref_count;
 };
 
@@ -755,7 +755,7 @@ struct cfn {
   bool arg_result;
   s_list *arg_types;
   ffi_cif cif;
-  s_mutex cif_mutex;
+  s_mutex *cif_mutex;
   bool    cif_ready;
 };
 
@@ -850,7 +850,7 @@ struct marshall {
 struct callable {
   e_callable_type type;
   u_callable_data data;
-  s_mutex mutex;
+  s_mutex *mutex;
   sw ref_count;
 };
 
@@ -1128,7 +1128,7 @@ struct socket_buf {
 struct var {
   bool    bound;
   uw      id;
-  s_mutex mutex;
+  s_mutex *mutex;
   s_ident name;
   sw      ref_count;
   s_tag   tag;
@@ -1152,12 +1152,12 @@ struct facts {
   uw                   next_id;
   u8                   priority;
   s_str                secret;
-  s_rwlock             rwlock;
+  s_rwlock             *rwlock;
   uw                   server_count;
   bool                 shutting_down;
   s_facts_transaction *transaction;
   sw                   ref_count;
-  s_mutex              ref_count_mutex;
+  s_mutex              *ref_count_mutex;
 };
 
 struct facts_cursor {
@@ -1210,11 +1210,11 @@ struct env {
   s_loop_context   *loop_context;
   s_str            *module_path;
   uw                next_facts_id;
-  s_mutex           next_facts_id_mutex;
+  s_mutex          *next_facts_id_mutex;
   uw                next_pointer_id;
-  s_mutex           next_pointer_id_mutex;
+  s_mutex          *next_pointer_id_mutex;
   uw                next_var_id;
-  s_mutex           next_var_id_mutex;
+  s_mutex          *next_var_id_mutex;
   s_ops            *ops;
   s_buf            *out;
   s_env            *parent_env;
@@ -1253,7 +1253,7 @@ struct facts_with_cursor {
   s_facts_with_cursor_level *levels;
   uw level;
   p_facts_spec spec;
-  s_mutex mutex;
+  s_mutex *mutex;
 };
 
 #ifdef __cplusplus

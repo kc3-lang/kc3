@@ -229,7 +229,10 @@ int main (int argc, char **argv)
       kc3_clean(NULL);
       return 1;
     }
-    call_init(&call);
+    if (! call_init(&call)) {
+      kc3_clean(NULL);
+      return 1;
+    }
     call.ident.module = module;
     call.ident.sym = sym_1("load_app");
     if (! eval_call(&call, &tmp)) {
@@ -261,7 +264,8 @@ int main (int argc, char **argv)
     kc3_clean(NULL);
     return 1;
   }
-  call_init(&call);
+  if (! call_init(&call))
+    goto clean;
   call.ident.module = module;
   call.ident.sym = sym_1("main");
   // TODO: better argument parsing

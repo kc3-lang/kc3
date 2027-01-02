@@ -74,17 +74,17 @@ static void http_response_mmap_clean (s_http_response *response)
       ! (tuple = response->body.data.td_ptuple))
     return;
 #if HAVE_PTHREAD
-  mutex_lock(&tuple->mutex);
+  mutex_lock(tuple->mutex);
 #endif
   if (tuple->ref_count != 1) {
 #if HAVE_PTHREAD
-    mutex_unlock(&tuple->mutex);
+    mutex_unlock(tuple->mutex);
 #endif
     return;
   }
   http_response_mmap_release(tuple);
 #if HAVE_PTHREAD
-  mutex_unlock(&tuple->mutex);
+  mutex_unlock(tuple->mutex);
 #endif
 }
 

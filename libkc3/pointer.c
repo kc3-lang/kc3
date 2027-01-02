@@ -110,11 +110,11 @@ s_pointer * pointer_init (s_pointer *pointer,
     target_type = sym_pointer_to_target_type(pointer_type);
   env = env_global()->identity_env;
 #if HAVE_PTHREAD
-  mutex_lock(&env->next_pointer_id_mutex);
+  mutex_lock(env->next_pointer_id_mutex);
 #endif
   tmp.id = env->next_pointer_id++;
 #if HAVE_PTHREAD
-  mutex_unlock(&env->next_pointer_id_mutex);
+  mutex_unlock(env->next_pointer_id_mutex);
 #endif
   tmp.pointer_type = pointer_type;
   tmp.target_type = target_type;

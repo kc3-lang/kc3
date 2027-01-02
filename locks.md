@@ -1,6 +1,6 @@
 # Lock pool implementation plan
 
-Status: implementation in progress. Sections 2.1 through 2.11 are complete.
+Status: implementation in progress. Sections 2.1 through 2.12 are complete.
 
 ## 1. TODO
 
@@ -15,7 +15,7 @@ Status: implementation in progress. Sections 2.1 through 2.11 are complete.
 - [x] 1.9. [Add generation and pool tests](#29-add-generation-and-pool-tests)
 - [x] 1.10. [Connect pool startup and shutdown](#210-connect-pool-startup-and-shutdown)
 - [x] 1.11. [Use pooled locks in buffers, counters, and sockets](#211-use-pooled-locks-in-buffers-counters-and-sockets)
-- [ ] 1.12. [Replace embedded locks with pointers](#212-replace-embedded-locks-with-pointers)
+- [x] 1.12. [Replace embedded locks with pointers](#212-replace-embedded-locks-with-pointers)
 - [ ] 1.13. [Update tag constructors, copies, and moves](#213-update-tag-constructors-copies-and-moves)
 - [ ] 1.14. [Update marshalling and structure layouts](#214-update-marshalling-and-structure-layouts)
 - [ ] 1.15. [Add integration tests and verify builds](#215-add-integration-tests-and-verify-builds)
@@ -678,6 +678,23 @@ rwlock pool makes these fail. Propagate the existing function's error
 result and release any source-buffer lock held by that path.
 
 ### 2.12. Replace embedded locks with pointers
+
+Implemented all seven families below, including their constructors,
+reference counting, copies, moves, parser callers, and restore paths.
+Owning environments acquire the three identity-counter leases before
+startup can assign identities; forks continue to use `identity_env`.
+Facts restore initializes an empty destination or preserves the leases
+of an existing destination. Failed reader initialization also cleans its
+pooled hash table. The KC3 `Facts` layout now uses lock pointers and
+includes the C structure's `id` field.
+
+[owners.c](test/lock_pool/owners.c) tests distinct copy leases, shared
+references, moves, exhausted pools, nested-copy rollback, restore,
+partial callable acquisition, and partial environment startup.
+`make -C test/lock_pool check` passes. The selected regression suite
+passes 363 release tests and 354 debug tests, including pool shutdown.
+Core release/debug builds, HTTP builds, HTTPd/Kpkg caller compilation,
+and non-threaded syntax checks pass.
 
 In `types.h`, replace each active `s_mutex mutex` field with a pointer:
 

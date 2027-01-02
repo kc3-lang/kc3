@@ -711,16 +711,7 @@ sw buf_parse_call_args_paren (s_buf *buf, s_call *dest)
 
 static void buf_parse_call_move (s_call *dest, s_call *src)
 {
-#if HAVE_PTHREAD
-  mutex_clean(&src->mutex);
-#endif
-  dest->ident = src->ident;
-  dest->arguments = src->arguments;
-  dest->pcallable = src->pcallable;
-  dest->ref_count = src->ref_count;
-#if HAVE_PTHREAD
-  mutex_init(&dest->mutex);
-#endif
+  *dest = *src;
   *src = (s_call) {0};
 }
 
@@ -753,16 +744,22 @@ sw buf_parse_call_op_rec (s_buf *buf, s_call *dest, u8 min_precedence)
   sw result = 0;
   s_tag *right;
   s_buf_save save;
-  s_call tmp;
+  s_call tmp = {0};
   s_call tmp2 = {0};
   s_call tmp3 = {0};
   assert(buf);
   assert(dest);
   buf_save_init(buf, &save);
-  call_init_op(&tmp);
+  if (! call_init_op(&tmp)) {
+    r = -1;
+    goto restore;
+  }
   left = &tmp.arguments->tag;
   right = &list_next(tmp.arguments)->tag;
-  tag_init_copy(left, &dest->arguments->tag);
+  if (! tag_init_copy(left, &dest->arguments->tag)) {
+    r = -1;
+    goto restore;
+  }
   if ((r = buf_peek_ident(buf, &next_ident)) <= 0)
     goto restore;
   // FIXME: acquire read-only lock for ops
@@ -789,7 +786,10 @@ sw buf_parse_call_op_rec (s_buf *buf, s_call *dest, u8 min_precedence)
     }
     next_op = next_op_tag.data.td_pstruct->data;
     if (merge_left) {
-      call_init_op(&tmp3);
+      if (! call_init_op(&tmp3)) {
+        r = -1;
+        goto restore;
+      }
       tmp3.ident.module = NULL;
       tmp3.ident.sym = op->sym;
       tag_clean(&tmp3.arguments->tag);
@@ -842,7 +842,10 @@ sw buf_parse_call_op_rec (s_buf *buf, s_call *dest, u8 min_precedence)
             next_op->precedence > op->precedence) ||
            (next_op->associativity == OP_ASSOCIATIVITY_RIGHT &&
             next_op->precedence == op->precedence)) {
-      call_init_op(&tmp2);
+      if (! call_init_op(&tmp2)) {
+        r = -1;
+        goto restore;
+      }
       tag_clean(&tmp2.arguments->tag);
       buf_parse_tag_move(&tmp2.arguments->tag, right);
       if ((r = buf_parse_call_op_rec
@@ -850,6 +853,7 @@ sw buf_parse_call_op_rec (s_buf *buf, s_call *dest, u8 min_precedence)
             op->precedence + 1 : op->precedence)) <= 0) {
         buf_parse_tag_move(right, &tmp2.arguments->tag);
         call_clean(&tmp2);
+        tmp2 = (s_call) {0};
         goto ok;
       }
       result += r;
@@ -890,6 +894,8 @@ sw buf_parse_call_op_rec (s_buf *buf, s_call *dest, u8 min_precedence)
   tag_clean(&next_op_tag);
   tag_clean(&op_tag);
   call_clean(&tmp);
+  call_clean(&tmp2);
+  call_clean(&tmp3);
   buf_save_clean(buf, &save);
   return r;
 }
@@ -943,7 +949,11 @@ sw buf_parse_cfn (s_buf *buf, s_cfn *dest)
   if ((r = buf_parse_plist_paren(buf, &arg_types)) <= 0)
     goto restore;
   result += r;
-  cfn_init(&tmp, name_sym, arg_types, result_type);
+  if (! cfn_init(&tmp, name_sym, arg_types, result_type)) {
+    list_delete_all(arg_types);
+    r = -1;
+    goto restore;
+  }
   tmp.macro = macro;
   // FIXME: implement env_eval_cfn
   /*
@@ -3433,7 +3443,10 @@ sw buf_parse_pcall (s_buf *buf, p_call *dest)
   assert(buf);
   assert(dest);
   buf_save_init(buf, &save);
-  call_init(&tmp);
+  if (! call_init(&tmp)) {
+    r = -1;
+    goto restore;
+  }
   if ((r = buf_parse_ident(buf, &tmp.ident)) <= 0) {
     goto restore;
   }
@@ -3525,7 +3538,10 @@ sw buf_parse_pcall_brackets (s_buf *buf, p_call *dest)
   assert(buf);
   assert(dest);
   buf_save_init(buf, &save);
-  call_init(&tmp);
+  if (! call_init(&tmp)) {
+    r = -1;
+    goto restore;
+  }
   tmp.arguments = list_new(list_new(NULL));
   arg_addr = &(list_next(tmp.arguments)->tag);
   if ((r = buf_parse_tag_ident(buf, &tmp.arguments->tag)) <= 0)
@@ -3583,7 +3599,7 @@ sw buf_parse_pcall_cast (s_buf *buf, p_call *dest)
   sw r;
   sw result = 0;
   s_buf_save save;
-  s_call tmp;
+  s_call tmp = {0};
   buf_save_init(buf, &save);
   if ((r = buf_parse_paren_sym(buf, &module)) <= 0)
     goto clean;
@@ -3591,14 +3607,17 @@ sw buf_parse_pcall_cast (s_buf *buf, p_call *dest)
   if ((r = buf_ignore_spaces(buf)) < 0)
     goto restore;
   result += r;
-  call_init_op(&tmp);
+  if (! call_init_op(&tmp)) {
+    r = -1;
+    goto restore;
+  }
   if (sym_is_pointer_type(module, NULL))
     module = &g_sym_Pointer;
   ident_init(&tmp.ident, module, &g_sym_cast);
   tag_init_psym(&tmp.arguments->tag, module);
   if ((r = buf_parse_tag_primary
        (buf, &list_next(tmp.arguments)->tag)) <= 0)
-    goto clean;
+    goto restore;
   result += r;
   if (! (*dest = alloc(sizeof(s_call)))) {
     r = -1;
@@ -3641,7 +3660,10 @@ sw buf_parse_pcall_if (s_buf *buf, p_call *dest)
   if ((r = buf_ignore_spaces(buf)) < 0)
     goto restore;
   result += r;
-  call_init(&tmp);
+  if (! call_init(&tmp)) {
+    r = -1;
+    goto restore;
+  }
   tmp.ident.module = &g_sym_KC3;
   tmp.ident.sym = &g_sym_if_then_else;
   args_last = &tmp.arguments;
@@ -3793,7 +3815,8 @@ sw buf_parse_pcall_op_unary (s_buf *buf, p_call *dest)
   s_call tmp = {0};
   assert(buf);
   assert(dest);
-  call_init_op_unary(&tmp);
+  if (! call_init_op_unary(&tmp))
+    return -1;
   buf_save_init(buf, &save);
   if ((r = buf_parse_ident(buf, &tmp.ident)) <= 0)
     goto restore;
@@ -3840,7 +3863,10 @@ sw buf_parse_pcall_paren (s_buf *buf, p_call *dest)
   if ((r = buf_read_1(buf, "(")) <= 0)
     goto restore;
   result += r;
-  call_init_op_unary(&tmp);
+  if (! call_init_op_unary(&tmp)) {
+    r = -1;
+    goto restore;
+  }
   tmp.ident.sym = &g_sym__paren;
   if ((r = buf_ignore_spaces(buf)) < 0)
     goto restore;
@@ -4280,7 +4306,10 @@ sw buf_parse_special_operator (s_buf *buf, p_call *dest)
   assert(buf);
   assert(dest);
   buf_save_init(buf, &save);
-  call_init(&tmp);
+  if (! call_init(&tmp)) {
+    r = -1;
+    goto restore;
+  }
   if ((r = buf_parse_ident(buf, &tmp.ident)) <= 0)
     goto restore;
   result += r;

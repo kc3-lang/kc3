@@ -163,11 +163,11 @@ s_pointer * env_address_of (s_env *env, s_tag *tag, s_pointer *dest)
   }
   env = env->identity_env;
 #if HAVE_PTHREAD
-  mutex_lock(&env->next_pointer_id_mutex);
+  mutex_lock(env->next_pointer_id_mutex);
 #endif
   tmp.id = env->next_pointer_id++;
 #if HAVE_PTHREAD
-  mutex_unlock(&env->next_pointer_id_mutex);
+  mutex_unlock(env->next_pointer_id_mutex);
 #endif
   *dest = tmp;
   return dest;
@@ -400,7 +400,7 @@ bool env_call_get (s_env *env, s_call *call)
   }
   tag_init_pvar( &tag_pvar, &g_sym_Callable);
 #if HAVE_PTHREAD
-  if (! rwlock_r(&env->facts->rwlock)) {
+  if (! rwlock_r(env->facts->rwlock)) {
     tag_clean(&tag_pvar);
     return false;
   }
@@ -411,7 +411,7 @@ bool env_call_get (s_env *env, s_call *call)
     assert(! "env_call_get: facts_with_tags");
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return false;
   }
@@ -421,7 +421,7 @@ bool env_call_get (s_env *env, s_call *call)
     facts_cursor_clean(&cursor);
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return false;
   }
@@ -432,7 +432,7 @@ bool env_call_get (s_env *env, s_call *call)
     facts_cursor_clean(&cursor);
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return false;
   }
@@ -441,7 +441,7 @@ bool env_call_get (s_env *env, s_call *call)
     facts_cursor_clean(&cursor);
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return false;
   }
@@ -453,7 +453,7 @@ bool env_call_get (s_env *env, s_call *call)
     assert(! "env_call_get: facts_find_fact_by_tags 4");
     facts_cursor_clean(&cursor);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return false;
   }
@@ -473,7 +473,7 @@ bool env_call_get (s_env *env, s_call *call)
   }
   facts_cursor_clean(&cursor);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&env->facts->rwlock);
+  rwlock_unlock_r(env->facts->rwlock);
 #endif
   return true;
 }
@@ -538,9 +538,11 @@ void env_clean (s_env *env)
     kc3_integer_clean();
   }
 #if HAVE_PTHREAD
-  mutex_clean(&env->next_facts_id_mutex);
-  mutex_clean(&env->next_pointer_id_mutex);
-  mutex_clean(&env->next_var_id_mutex);
+  if (env->identity_env == env) {
+    mutex_pool_put(&env->next_facts_id_mutex);
+    mutex_pool_put(&env->next_pointer_id_mutex);
+    mutex_pool_put(&env->next_var_id_mutex);
+  }
 #endif
   if (env->in) {
     buf_file_close(env->in);
@@ -599,8 +601,8 @@ void env_freelist_clean (s_env *env)
         break;
       }
 #if HAVE_PTHREAD
-      if (l->tag.data.td_pcallable->mutex.ready)
-        mutex_clean(&l->tag.data.td_pcallable->mutex);
+      if (l->tag.data.td_pcallable->mutex)
+        mutex_pool_put(&l->tag.data.td_pcallable->mutex);
 #endif
       alloc_free(l->tag.data.td_pcallable);
       break;
@@ -1165,7 +1167,7 @@ s_tag * env_facts_collect_with (s_env *env, s_facts *facts,
   }
   fact_w = arguments->tag.data.td_pstruct->data;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     list_delete_all(arguments);
     return NULL;
   }
@@ -1173,7 +1175,7 @@ s_tag * env_facts_collect_with (s_env *env, s_facts *facts,
   if (! facts_with_list(facts, &cursor, *spec)) {
     list_delete_all(arguments);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     return NULL;
   }
@@ -1195,7 +1197,7 @@ s_tag * env_facts_collect_with (s_env *env, s_facts *facts,
       list_delete_all(list);
       list_delete_all(arguments);
 #if HAVE_PTHREAD
-      rwlock_unlock_r(&facts->rwlock);
+      rwlock_unlock_r(facts->rwlock);
 #endif
       longjmp(*unwind_protect.jmp, 1);
     }
@@ -1212,7 +1214,7 @@ s_tag * env_facts_collect_with (s_env *env, s_facts *facts,
  ok:
   facts_with_cursor_clean(&cursor);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   list_delete_all(arguments);
   tmp.type = TAG_PLIST;
@@ -1226,7 +1228,7 @@ s_tag * env_facts_collect_with (s_env *env, s_facts *facts,
   return dest;
  clean:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   facts_with_cursor_clean(&cursor);
   list_delete_all(list);
@@ -1257,7 +1259,7 @@ s_tag * env_facts_collect_with_tags (s_env *env, s_facts *facts,
   }
   fact_w = arguments->tag.data.td_pstruct->data;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     list_delete_all(arguments);
     return NULL;
   }
@@ -1265,7 +1267,7 @@ s_tag * env_facts_collect_with_tags (s_env *env, s_facts *facts,
   if (! facts_with_tags(facts, &cursor, subject, predicate, object)) {
     list_delete_all(arguments);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     return NULL;
   }
@@ -1287,7 +1289,7 @@ s_tag * env_facts_collect_with_tags (s_env *env, s_facts *facts,
       list_delete_all(list);
       list_delete_all(arguments);
 #if HAVE_PTHREAD
-      rwlock_unlock_r(&facts->rwlock);
+      rwlock_unlock_r(facts->rwlock);
 #endif
       longjmp(*unwind_protect.jmp, 1);
     }
@@ -1303,7 +1305,7 @@ s_tag * env_facts_collect_with_tags (s_env *env, s_facts *facts,
   }
  ok:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   facts_cursor_clean(&cursor);
   list_delete_all(arguments);
@@ -1313,7 +1315,7 @@ s_tag * env_facts_collect_with_tags (s_env *env, s_facts *facts,
   return dest;
  clean:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   facts_cursor_clean(&cursor);
   list_delete_all(list);
@@ -1345,7 +1347,7 @@ s_tag * env_facts_first_with (s_env *env, s_facts *facts,
   }
   fact_w = arguments->tag.data.td_pstruct->data;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     list_delete_all(arguments);
     return NULL;
   }
@@ -1353,7 +1355,7 @@ s_tag * env_facts_first_with (s_env *env, s_facts *facts,
   if (! facts_with_list(facts, &cursor, *spec)) {
     list_delete_all(arguments);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     return NULL;
   }
@@ -1370,7 +1372,7 @@ s_tag * env_facts_first_with (s_env *env, s_facts *facts,
     list_delete_all(arguments);
     facts_with_cursor_clean(&cursor);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     longjmp(*unwind_protect.jmp, 1);
   }
@@ -1382,7 +1384,7 @@ s_tag * env_facts_first_with (s_env *env, s_facts *facts,
  ok:
   facts_with_cursor_clean(&cursor);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   list_delete_all(arguments);
   if (false) {
@@ -1394,7 +1396,7 @@ s_tag * env_facts_first_with (s_env *env, s_facts *facts,
   return dest_v;
  clean:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   facts_with_cursor_clean(&cursor);
   tag_clean(&tmp);
@@ -1429,7 +1431,7 @@ s_tag * env_facts_first_with_tags (s_env *env, s_facts *facts,
   }
   fact_w = arguments->tag.data.td_pstruct->data;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     list_delete_all(arguments);
     return NULL;
   }
@@ -1437,7 +1439,7 @@ s_tag * env_facts_first_with_tags (s_env *env, s_facts *facts,
   if (! facts_with_tags(facts, &cursor, subject, predicate, object)) {
     list_delete_all(arguments);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     return NULL;
   }
@@ -1458,7 +1460,7 @@ s_tag * env_facts_first_with_tags (s_env *env, s_facts *facts,
     facts_cursor_clean(&cursor);
     list_delete_all(arguments);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     longjmp(*unwind_protect.jmp, 1);
   }
@@ -1471,14 +1473,14 @@ s_tag * env_facts_first_with_tags (s_env *env, s_facts *facts,
  ok:
   facts_cursor_clean(&cursor);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   list_delete_all(arguments);
   *dest_v = tmp;
   return dest_v;
  clean:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   tag_clean(&tmp);
   list_delete_all(arguments);
@@ -1503,7 +1505,7 @@ s_tag * env_facts_with (s_env *env, s_facts *facts, s_list **spec,
   }
   fact_w = arguments->tag.data.td_pstruct->data;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     list_delete_all(arguments);
     return NULL;
   }
@@ -1511,7 +1513,7 @@ s_tag * env_facts_with (s_env *env, s_facts *facts, s_list **spec,
   if (! facts_with_list(facts, &cursor, *spec)) {
     list_delete_all(arguments);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     return NULL;
   }
@@ -1522,7 +1524,7 @@ s_tag * env_facts_with (s_env *env, s_facts *facts, s_list **spec,
     list_delete_all(arguments);
     facts_with_cursor_clean(&cursor);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     longjmp(*unwind_protect.jmp, 1);
   }
@@ -1544,7 +1546,7 @@ s_tag * env_facts_with (s_env *env, s_facts *facts, s_list **spec,
   }
  ok:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   list_delete_all(arguments);
   *dest_v = tmp;
@@ -1554,7 +1556,7 @@ s_tag * env_facts_with (s_env *env, s_facts *facts, s_list **spec,
   assert(! "env_facts_with: error");
   env_unwind_protect_pop(env, &unwind_protect);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   tag_clean(&tmp);
   list_delete_all(arguments);
@@ -1603,7 +1605,7 @@ s_tag * env_facts_with_macro (s_env *env, s_tag *facts_tag,
   }
   spec = spec_eval.data.td_plist;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     tag_clean(&spec_eval);
     pfacts_clean(&facts);
     return NULL;
@@ -1613,7 +1615,7 @@ s_tag * env_facts_with_macro (s_env *env, s_tag *facts_tag,
     tag_clean(&spec_eval);
     pfacts_clean(&facts);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     return NULL;
   }
@@ -1633,7 +1635,7 @@ s_tag * env_facts_with_macro (s_env *env, s_tag *facts_tag,
       facts_with_cursor_clean(&cursor);
       pfacts_clean(&facts);
 #if HAVE_PTHREAD
-      rwlock_unlock_r(&facts->rwlock);
+      rwlock_unlock_r(facts->rwlock);
 #endif
       longjmp(*unwind_protect.jmp, 1);
     }
@@ -1645,7 +1647,7 @@ s_tag * env_facts_with_macro (s_env *env, s_tag *facts_tag,
   }
  ok:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   tag_clean(&spec_eval);
   pfacts_clean(&facts);
@@ -1655,7 +1657,7 @@ s_tag * env_facts_with_macro (s_env *env, s_tag *facts_tag,
   err_puts("env_facts_with_macro: error");
   assert(! "env_facts_with_macro: error");
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   tag_clean(&spec_eval);
   facts_with_cursor_clean(&cursor);
@@ -1684,7 +1686,7 @@ s_tag * env_facts_with_tags (s_env *env, s_facts *facts, s_tag *subject,
   }
   fact_w = arguments->tag.data.td_pstruct->data;
 #if HAVE_PTHREAD
-  if (! rwlock_r(&facts->rwlock)) {
+  if (! rwlock_r(facts->rwlock)) {
     list_delete_all(arguments);
     return NULL;
   }
@@ -1692,7 +1694,7 @@ s_tag * env_facts_with_tags (s_env *env, s_facts *facts, s_tag *subject,
   if (! facts_with_tags(facts, &cursor, subject, predicate, object)) {
     list_delete_all(arguments);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&facts->rwlock);
+    rwlock_unlock_r(facts->rwlock);
 #endif
     return NULL;
   }
@@ -1717,7 +1719,7 @@ s_tag * env_facts_with_tags (s_env *env, s_facts *facts, s_tag *subject,
       facts_cursor_clean(&cursor);
       list_delete_all(arguments);
 #if HAVE_PTHREAD
-      rwlock_unlock_r(&facts->rwlock);
+      rwlock_unlock_r(facts->rwlock);
 #endif
       longjmp(*unwind_protect.jmp, 1);
     }
@@ -1732,14 +1734,14 @@ s_tag * env_facts_with_tags (s_env *env, s_facts *facts, s_tag *subject,
   }
  ok:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   list_delete_all(arguments);
   *dest_v = tmp;
   return dest_v;
  clean:
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&facts->rwlock);
+  rwlock_unlock_r(facts->rwlock);
 #endif
   tag_clean(&tmp);
   list_delete_all(arguments);
@@ -2186,6 +2188,15 @@ s_env * env_init (s_env *env, int *argc, char ***argv)
     return NULL;
   *env = (s_env) {0};
   env->identity_env = env;
+  env->next_facts_id = 1;
+  env->next_pointer_id = 1;
+  env->next_var_id = 1;
+#if HAVE_PTHREAD
+  if (! (env->next_facts_id_mutex = mutex_pool_get()) ||
+      ! (env->next_pointer_id_mutex = mutex_pool_get()) ||
+      ! (env->next_var_id_mutex = mutex_pool_get()))
+    goto ko_early;
+#endif
   env->print_readably = true;
   if (! (env->stacktrace = stacktrace_new()))
     goto ko_early;
@@ -2196,7 +2207,12 @@ s_env * env_init (s_env *env, int *argc, char ***argv)
     env->stacktrace = NULL;
     goto ko_early;
   }
-  sym_init_g_sym();
+  if (! sym_init_g_sym()) {
+    env_args_clean(env);
+    stacktrace_delete(env->stacktrace);
+    env->stacktrace = NULL;
+    goto ko_early;
+  }
   kc3_integer_init();
   if (! env_toplevel_init(env))
     goto ko;
@@ -2214,18 +2230,6 @@ s_env * env_init (s_env *env, int *argc, char ***argv)
     goto ko;
   if (! buf_file_open_w(env->err, stderr))
     goto ko;
-  env->next_facts_id = 1;
-#if HAVE_PTHREAD
-  mutex_init(&env->next_facts_id_mutex);
-#endif
-  env->next_pointer_id = 1;
-#if HAVE_PTHREAD
-  mutex_init(&env->next_pointer_id_mutex);
-#endif
-  env->next_var_id = 1;
-#if HAVE_PTHREAD
-  mutex_init(&env->next_var_id_mutex);
-#endif
   if (! (env->facts = facts_new()))
     goto ko;
 #if LIBKC3_PROFILE
@@ -2314,6 +2318,11 @@ s_env * env_init (s_env *env, int *argc, char ***argv)
   env_clean(env);
   return NULL;
  ko_early:
+#if HAVE_PTHREAD
+  mutex_pool_put(&env->next_facts_id_mutex);
+  mutex_pool_put(&env->next_pointer_id_mutex);
+  mutex_pool_put(&env->next_var_id_mutex);
+#endif
   if (g_kc3_env_global == env)
     g_kc3_env_global = env->parent_env;
   if (g_kc3_env_default == env) {
@@ -3397,7 +3406,7 @@ p_struct_type * env_pstruct_type_find (s_env *env,
   tag_init_psym(&tag_struct_type, &g_sym_struct_type);
   tag_init_pvar(&tag_pvar, &g_sym_StructType);
 #if HAVE_PTHREAD
-  if (! rwlock_r(&env->facts->rwlock)) {
+  if (! rwlock_r(env->facts->rwlock)) {
     tag_clean(&tag_pvar);
     return NULL;
   }
@@ -3410,7 +3419,7 @@ p_struct_type * env_pstruct_type_find (s_env *env,
     assert(! "env_pstruct_type_find: facts_with");
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return NULL;
   }
@@ -3420,7 +3429,7 @@ p_struct_type * env_pstruct_type_find (s_env *env,
     facts_cursor_clean(&cursor);
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return NULL;
   }
@@ -3428,7 +3437,7 @@ p_struct_type * env_pstruct_type_find (s_env *env,
     facts_cursor_clean(&cursor);
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     *dest = NULL;
     return dest;
@@ -3444,7 +3453,7 @@ p_struct_type * env_pstruct_type_find (s_env *env,
     facts_cursor_clean(&cursor);
     tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-    rwlock_unlock_r(&env->facts->rwlock);
+    rwlock_unlock_r(env->facts->rwlock);
 #endif
     return NULL;
   }
@@ -3452,7 +3461,7 @@ p_struct_type * env_pstruct_type_find (s_env *env,
   facts_cursor_clean(&cursor);
   tag_clean(&tag_pvar);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&env->facts->rwlock);
+  rwlock_unlock_r(env->facts->rwlock);
 #endif
   return dest;
 }
@@ -3469,8 +3478,11 @@ p_callable env_struct_type_get_clean (s_env *env, const s_sym *module)
   tag_init_psym(&tag_module, module);
   tag_init_psym(&clean, &g_sym_clean);
   tag_init_pvar(&tag_pvar, &g_sym_Tag);
-  facts_with(env->facts, &cursor, (t_facts_spec) {
-      &tag_module, &clean, &tag_pvar, NULL, NULL });
+  if (! facts_with(env->facts, &cursor, (t_facts_spec) {
+      &tag_module, &clean, &tag_pvar, NULL, NULL })) {
+    tag_clean(&tag_pvar);
+    return NULL;
+  }
   if (! facts_with_cursor_next(&cursor, &found)) {
     facts_with_cursor_clean(&cursor);
     tag_clean(&tag_pvar);
@@ -3702,7 +3714,8 @@ s_tag * env_while (s_env *env, s_tag *cond, s_tag *body,
   assert(cond);
   assert(body);
   assert(dest_v);
-  call_init_call_cast(&cond_cast, &g_sym_Bool);
+  if (! call_init_call_cast(&cond_cast, &g_sym_Bool))
+    return NULL;
   if (! tag_init_copy(&list_next(cond_cast.arguments)->tag, cond)) {
     call_clean(&cond_cast);
     return NULL;

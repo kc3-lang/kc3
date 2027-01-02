@@ -25,6 +25,7 @@
 #include "fn.h"
 #include "ident.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "pcallable.h"
 #include "plist.h"
@@ -42,8 +43,9 @@ void call_clean (s_call *call)
   if (call->pcallable)
     pcallable_clean(&call->pcallable);
 #if HAVE_PTHREAD
-  mutex_clean(&call->mutex);
+  mutex_pool_put(&call->mutex);
 #endif
+  *call = (s_call) {0};
 }
 
 void call_delete (s_call *call)
@@ -55,7 +57,7 @@ void call_delete (s_call *call)
     return;
   }
 #if HAVE_PTHREAD
-  mutex_lock(&call->mutex);
+  mutex_lock(call->mutex);
 #endif
   if (false) {
     err_write_1("call_delete: 0x");
@@ -67,12 +69,12 @@ void call_delete (s_call *call)
   call->ref_count--;
   if (call->ref_count) {
 #if HAVE_PTHREAD
-    mutex_unlock(&call->mutex);
+    mutex_unlock(call->mutex);
 #endif
     return;
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&call->mutex);
+  mutex_unlock(call->mutex);
 #endif
   call_clean(call);
   alloc_free(call);
@@ -89,7 +91,8 @@ s_call * call_init (s_call *call)
   *call = (s_call) {0};
   call->ref_count = 1;
 #if HAVE_PTHREAD
-  mutex_init(&call->mutex);
+  if (! (call->mutex = mutex_pool_get()))
+    return NULL;
 #endif
   return call;
 }
@@ -97,7 +100,8 @@ s_call * call_init (s_call *call)
 s_call * call_init_call_cast (s_call *call, const s_sym *type)
 {
   s_list *next;
-  call_init(call);
+  if (! call_init(call))
+    return NULL;
   call->ident.module = type;
   call->ident.sym = &g_sym_cast;
   next = list_new(NULL);
@@ -119,7 +123,8 @@ s_call * call_init_copy (s_call *call, s_call *src)
 {
   assert(src);
   assert(call);
-  call_init(call);
+  if (! call_init(call))
+    return NULL;
   if (! ident_init_copy(&call->ident, &src->ident) ||
       ! plist_init_copy(&call->arguments, &src->arguments)) {
     call_clean(call);
@@ -137,7 +142,8 @@ s_call * call_init_op (s_call *call)
 {
   s_list *arg;
   assert(call);
-  call_init(call);
+  if (! call_init(call))
+    return NULL;
   arg = list_new(NULL);
   if (! arg) {
     call_clean(call);
@@ -155,7 +161,8 @@ s_call * call_init_op (s_call *call)
 s_call * call_init_op_unary (s_call *call)
 {
   assert(call);
-  call_init(call);
+  if (! call_init(call))
+    return NULL;
   call->arguments = list_new(NULL);
   if (! call->arguments) {
     call_clean(call);
@@ -192,19 +199,19 @@ s_call * call_new_ref (s_call *src)
 {
   assert(src);
 #if HAVE_PTHREAD
-  mutex_lock(&src->mutex);
+  mutex_lock(src->mutex);
 #endif
   if (src->ref_count <= 0) {
     err_puts("call_new_ref: invalid ref count");
     assert(! "call_new_ref: invalid ref count");
 #if HAVE_PTHREAD
-    mutex_unlock(&src->mutex);
+    mutex_unlock(src->mutex);
 #endif
     return NULL;
   }
   src->ref_count++;
 #if HAVE_PTHREAD
-  mutex_unlock(&src->mutex);
+  mutex_unlock(src->mutex);
 #endif
   return src;
 }

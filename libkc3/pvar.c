@@ -42,7 +42,8 @@ p_var * pvar_init_1 (p_var *pvar, const char *p)
   assert(pvar);
   assert(p);
   len = strlen(p);
-  buf_init_const(&buf, len, p);
+  if (! buf_init_const(&buf, len, p))
+    return NULL;
   buf.wpos = len;
   r = buf_parse_pvar(&buf, &tmp);
   buf_clean(&buf);
@@ -82,8 +83,10 @@ p_var * pvar_init_cast (p_var *pvar, const s_sym * const *type,
   }
   if (! pvar_init(&tmp, *type))
     return NULL;
-  if (! tag_init_copy(&tmp->tag, src))
+  if (! tag_init_copy(&tmp->tag, src)) {
+    var_delete(tmp);
     return NULL;
+  }
   tmp->bound = true;
   *pvar = tmp;
   return pvar;

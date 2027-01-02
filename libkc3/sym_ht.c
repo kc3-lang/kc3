@@ -11,6 +11,7 @@
  * THIS SOFTWARE.
  */
 #include "alloc.h"
+#include "lock_pool.h"
 #include "assert.h"
 #include "compare.h"
 #include "primehash.h"
@@ -50,7 +51,7 @@ void sym_ht_delete (s_sym_ht *ht)
     i++;
   }
 #if HAVE_PTHREAD
-  rwlock_clean(&ht->rwlock);
+  rwlock_pool_put(&ht->rwlock);
 #endif
   alloc_free(ht->item);
   alloc_free(ht);
@@ -62,11 +63,11 @@ const s_sym * sym_ht_find (s_sym_ht *ht, const s_str *str)
   s_sym_ht_item *item;
   h = primehash_uw_inline(str, SYM_HT_PRIMEHASH_SEED);
 #if HAVE_PTHREAD
-  rwlock_r(&ht->rwlock);
+  rwlock_r(ht->rwlock);
 #endif
   item = sym_ht_find_item(ht, str, h);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&ht->rwlock);
+  rwlock_unlock_r(ht->rwlock);
 #endif
   if (item)
     return item->sym;
@@ -92,7 +93,7 @@ s_sym_ht * sym_ht_new (u8 size_exp)
     return NULL;
   }
 #if HAVE_PTHREAD
-  if (! rwlock_init(&ht->rwlock)) {
+  if (! (ht->rwlock = rwlock_pool_get())) {
     alloc_free(ht->item);
     alloc_free(ht);
     return NULL;
@@ -137,7 +138,7 @@ const s_sym * sym_ht_register (s_sym_ht *ht, const s_sym *sym,
   uw pos;
   h = primehash_uw_inline(&sym->str, SYM_HT_PRIMEHASH_SEED);
 #if HAVE_PTHREAD
-  rwlock_w(&ht->rwlock);
+  rwlock_w(ht->rwlock);
 #endif
   pos = h & SYM_HT_MASK(ht);
   item = ht->item + pos;
@@ -155,7 +156,7 @@ const s_sym * sym_ht_register (s_sym_ht *ht, const s_sym *sym,
   }
   if (! (i = sym_ht_item_new(h, sym, sym_free, *item))) {
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&ht->rwlock);
+    rwlock_unlock_w(ht->rwlock);
 #endif
     return NULL;
   }
@@ -164,7 +165,7 @@ const s_sym * sym_ht_register (s_sym_ht *ht, const s_sym *sym,
   if (collision)
     ht->collisions++;
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&ht->rwlock);
+  rwlock_unlock_w(ht->rwlock);
 #endif
   return sym;
 }
@@ -180,11 +181,11 @@ const s_sym * sym_ht_intern (s_sym_ht *ht, const s_str *str)
   uw pos;
   h = primehash_uw_inline(str, SYM_HT_PRIMEHASH_SEED);
 #if HAVE_PTHREAD
-  rwlock_r(&ht->rwlock);
+  rwlock_r(ht->rwlock);
 #endif
   found = sym_ht_find_item(ht, str, h);
 #if HAVE_PTHREAD
-  rwlock_unlock_r(&ht->rwlock);
+  rwlock_unlock_r(ht->rwlock);
 #endif
   if (found)
     return found->sym;
@@ -200,12 +201,12 @@ const s_sym * sym_ht_intern (s_sym_ht *ht, const s_str *str)
     return NULL;
   }
 #if HAVE_PTHREAD
-  rwlock_w(&ht->rwlock);
+  rwlock_w(ht->rwlock);
 #endif
   found = sym_ht_find_item(ht, str, h);
   if (found) {
 #if HAVE_PTHREAD
-    rwlock_unlock_w(&ht->rwlock);
+    rwlock_unlock_w(ht->rwlock);
 #endif
     sym_ht_item_delete(candidate);
     return found->sym;
@@ -219,7 +220,7 @@ const s_sym * sym_ht_intern (s_sym_ht *ht, const s_str *str)
   if (collision)
     ht->collisions++;
 #if HAVE_PTHREAD
-  rwlock_unlock_w(&ht->rwlock);
+  rwlock_unlock_w(ht->rwlock);
 #endif
   return candidate_sym;
 }

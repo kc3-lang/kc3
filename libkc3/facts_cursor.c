@@ -152,7 +152,7 @@ s_facts_cursor * facts_cursor_lock (s_facts_cursor *cursor)
     assert(! "facts_cursor_lock: pthread_mutex_lock");
     return NULL;
   }
-  rwlock_r(&cursor->facts->rwlock);
+  rwlock_r(cursor->facts->rwlock);
   return cursor;
 }
 
@@ -182,7 +182,7 @@ s_facts_cursor * facts_cursor_lock_init (s_facts_cursor *cursor)
 s_facts_cursor * facts_cursor_lock_unlock (s_facts_cursor *cursor)
 {
   assert(cursor);
-  rwlock_unlock_r(&cursor->facts->rwlock);
+  rwlock_unlock_r(cursor->facts->rwlock);
   if (pthread_mutex_unlock(&cursor->mutex)) {
     err_puts("facts_cursor_lock_unlock: pthread_mutex_unlock");
     assert(! "facts_cursor_lock_unlock: pthread_mutex_unlock");

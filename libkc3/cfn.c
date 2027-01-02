@@ -16,6 +16,7 @@
 #include <string.h>
 #include "cfn.h"
 #include "list.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "pointer.h"
 #include "pstruct.h"
@@ -227,7 +228,7 @@ void cfn_clean (s_cfn *cfn)
   if (cfn->cif.nargs)
     alloc_free(cfn->cif.arg_types);
 #if HAVE_PTHREAD
-  mutex_clean(&cfn->cif_mutex);
+  mutex_pool_put(&cfn->cif_mutex);
 #endif
 }
 
@@ -246,7 +247,7 @@ bool cfn_eval (s_cfn *cfn)
     abort();
   }
 #if HAVE_PTHREAD
-  mutex_lock(&cfn->cif_mutex);
+  mutex_lock(cfn->cif_mutex);
 #endif
   if (! cfn->cif_ready) {
     if (! cfn_prep_cif(cfn))
@@ -256,12 +257,12 @@ bool cfn_eval (s_cfn *cfn)
     cfn->cif_ready = true;
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&cfn->cif_mutex);
+  mutex_unlock(cfn->cif_mutex);
 #endif
   return true;
  ko:
 #if HAVE_PTHREAD
-  mutex_unlock(&cfn->cif_mutex);
+  mutex_unlock(cfn->cif_mutex);
 #endif
   return false;
 }
@@ -280,13 +281,14 @@ s_cfn * cfn_init (s_cfn *cfn, const s_sym *c_name, s_list *arg_types,
     return NULL;
   }
   *cfn = (s_cfn) {0};
+#if HAVE_PTHREAD
+  if (! (cfn->cif_mutex = mutex_pool_get()))
+    return NULL;
+#endif
   cfn->c_name = c_name;
   cfn->arg_types = arg_types;
   cfn->arity = arity;
   cfn->result_type = result_type;
-#if HAVE_PTHREAD
-  mutex_init(&cfn->cif_mutex);
-#endif
   return cfn;
 }
 
@@ -317,35 +319,40 @@ s_cfn * cfn_init_cast (s_cfn *cfn, const s_sym * const *type,
 
 s_cfn * cfn_init_copy (s_cfn *cfn, const s_cfn *src)
 {
+  s_cfn tmp = {0};
   assert(src);
   assert(cfn);
-  *cfn = (s_cfn) {0};
-  cfn->c_name = src->c_name;
-  cfn->name = src->name;
-  cfn->arg_result = src->arg_result;
-  if (src->arg_types &&
-      ! (cfn->arg_types = list_new_copy_all(src->arg_types)))
+#if HAVE_PTHREAD
+  if (! (tmp.cif_mutex = mutex_pool_get()))
     return NULL;
-  cfn->arity = src->arity;
-  cfn->cif = src->cif;
-  if (src->arity && src->cif.arg_types) {
-    cfn->cif.arg_types = alloc((src->cif.nargs + 1) *
-                               sizeof(ffi_type *));
-    if (! cfn->cif.arg_types) {
-      list_delete_all(cfn->arg_types);
-      return NULL;
-    }
-    memcpy(cfn->cif.arg_types, src->cif.arg_types,
+#endif
+  tmp.c_name = src->c_name;
+  tmp.name = src->name;
+  tmp.arg_result = src->arg_result;
+  if (src->arg_types &&
+      ! (tmp.arg_types = list_new_copy_all(src->arg_types)))
+    goto ko;
+  tmp.arity = src->arity;
+  tmp.cif = src->cif;
+  tmp.cif.arg_types = NULL;
+  if (src->cif.nargs && src->cif.arg_types) {
+    tmp.cif.arg_types = alloc((src->cif.nargs + 1) *
+                             sizeof(ffi_type *));
+    if (! tmp.cif.arg_types)
+      goto ko;
+    memcpy(tmp.cif.arg_types, src->cif.arg_types,
            (src->cif.nargs + 1) * sizeof(ffi_type *));
   }
-  cfn->result_type = src->result_type;
-  cfn->ptr = src->ptr;
-  cfn->macro = src->macro;
-  cfn->special_operator = src->special_operator;
-#if HAVE_PTHREAD
-  mutex_init(&cfn->cif_mutex);
-#endif
+  tmp.cif_ready = src->cif_ready;
+  tmp.result_type = src->result_type;
+  tmp.ptr = src->ptr;
+  tmp.macro = src->macro;
+  tmp.special_operator = src->special_operator;
+  *cfn = tmp;
   return cfn;
+ ko:
+  cfn_clean(&tmp);
+  return NULL;
 }
 
 s_cfn * cfn_link (s_cfn *cfn)

@@ -56,8 +56,11 @@ p_tuple * ptuple_init_2 (p_tuple *tuple, s_tag *a, s_tag *b)
   p_tuple tmp;
   if (! (tmp = tuple_new(2)))
     return NULL;
-  tag_init_copy(tmp->tag + 0, a);
-  tag_init_copy(tmp->tag + 1, b);
+  if (! tag_init_copy(tmp->tag + 0, a) ||
+      ! tag_init_copy(tmp->tag + 1, b)) {
+    tuple_delete(tmp);
+    return NULL;
+  }
   *tuple = tmp;
   return tuple;
 }

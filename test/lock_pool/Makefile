@@ -36,7 +36,8 @@ POOL_OBJECTS = .build/pool__mutex.main.o .build/pool__rwlock.main.o \
 POOL_OBJECTS_DEBUG = .build/pool__mutex.debug.o \
 	.build/pool__rwlock.debug.o .build/pool__uw.debug.o
 POOL_LINK = -L${BUILD_TOP}/libkc3 -Wl,-rpath,${BUILD_TOP}/libkc3
-POOL_LIFECYCLE = ${POOL_SRC}/lifecycle.c ${POOL_SRC}/objects.c
+POOL_LIFECYCLE = ${POOL_SRC}/lifecycle.c ${POOL_SRC}/objects.c \
+	${POOL_SRC}/owners.c
 
 gen:
 	${MAKE} -C ${BUILD_TOP}/libkc3 gen

@@ -17,6 +17,7 @@
 #include "buf_parse.h"
 #include "callable.h"
 #include "data.h"
+#include "lock_pool.h"
 #include "mutex.h"
 #include "sym.h"
 #include "tag.h"
@@ -37,14 +38,14 @@ void var_clean (s_var *var)
   assert(var);
   tag_clean(&var->tag);
 #if HAVE_PTHREAD
-  mutex_clean(&var->mutex);
+  mutex_pool_put(&var->mutex);
 #endif
 }
 
 void var_delete (s_var *var)
 {
 #if HAVE_PTHREAD
-  mutex_lock(&var->mutex);
+  mutex_lock(var->mutex);
 #endif
   if (var->ref_count <= 0) {
     err_puts("var_delete: invalid reference count");
@@ -53,12 +54,12 @@ void var_delete (s_var *var)
   }
   if (--var->ref_count) {
 #if HAVE_PTHREAD
-    mutex_unlock(&var->mutex);
+    mutex_unlock(var->mutex);
 #endif
     return;
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&var->mutex);
+  mutex_unlock(var->mutex);
 #endif
   var_clean(var);
   alloc_free(var);
@@ -77,19 +78,20 @@ s_var * var_init (s_var *var, const s_sym *type)
     return NULL;
   }
   *var = (s_var) {0};
+#if HAVE_PTHREAD
+  if (! (var->mutex = mutex_pool_get()))
+    return NULL;
+#endif
   env = env_global()->identity_env;
 #if HAVE_PTHREAD
-  mutex_lock(&env->next_var_id_mutex);
+  mutex_lock(env->next_var_id_mutex);
 #endif
   var->id = env->next_var_id++;
 #if HAVE_PTHREAD
-  mutex_unlock(&env->next_var_id_mutex);
+  mutex_unlock(env->next_var_id_mutex);
 #endif
   var->type = type;
   var->ref_count = 1;
-#if HAVE_PTHREAD
-  mutex_init(&var->mutex);
-#endif
   return var;
 }
 
@@ -100,8 +102,10 @@ s_var * var_init_copy (s_var *var, s_var *src)
   if (! var_init(var, src->type))
     return NULL;
   var->bound = src->bound;
-  if (var->bound)
-    tag_init_copy(&var->tag, &src->tag);
+  if (var->bound && ! tag_init_copy(&var->tag, &src->tag)) {
+    var_clean(var);
+    return NULL;
+  }
   return var;
 }
 
@@ -143,7 +147,7 @@ s_var * var_new_ref (s_var *src)
 {
   assert(src);
 #if HAVE_PTHREAD
-  mutex_lock(&src->mutex);
+  mutex_lock(src->mutex);
 #endif
   if (src->ref_count <= 0) {
     err_puts("var_new_ref: invalid reference count");
@@ -152,7 +156,7 @@ s_var * var_new_ref (s_var *src)
   }
   src->ref_count++;
 #if HAVE_PTHREAD
-  mutex_unlock(&src->mutex);
+  mutex_unlock(src->mutex);
 #endif
   return src;
 }
@@ -161,13 +165,13 @@ s_var * var_reset (s_var *var)
 {
   assert(var);
 #if HAVE_PTHREAD
-  mutex_lock(&var->mutex);
+  mutex_lock(var->mutex);
 #endif
   tag_clean(&var->tag);
   tag_init(&var->tag);
   var->bound = false;
 #if HAVE_PTHREAD
-  mutex_unlock(&var->mutex);
+  mutex_unlock(var->mutex);
 #endif
   return var;
 }
@@ -178,7 +182,7 @@ s_var * var_set (s_var *var, s_tag *value)
   assert(var);
   assert(value);
 #if HAVE_PTHREAD
-  mutex_lock(&var->mutex);
+  mutex_lock(var->mutex);
 #endif
   if (var->bound) {
     err_puts("var_set: var is already bound");
@@ -187,7 +191,7 @@ s_var * var_set (s_var *var, s_tag *value)
   }
   if (var->type != &g_sym_Tag) {
     if (! tag_type(value, &value_type))
-      return NULL;
+      goto ko;
     if (var->type != value_type) {
       err_write_1("var_set: type mismatch: ");
       err_inspect_sym(var->type);
@@ -212,12 +216,12 @@ s_var * var_set (s_var *var, s_tag *value)
     err_write_1("\n");
   }
 #if HAVE_PTHREAD
-  mutex_unlock(&var->mutex);
+  mutex_unlock(var->mutex);
 #endif
   return var;
  ko:
 #if HAVE_PTHREAD
-  mutex_unlock(&var->mutex);
+  mutex_unlock(var->mutex);
 #endif
   return NULL;
 }

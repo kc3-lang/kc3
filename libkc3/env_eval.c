@@ -135,7 +135,7 @@ bool env_eval_call (s_env *env, s_call *call, s_tag *dest)
   c.ident = call->ident;
   c.arguments = call->arguments;
 #if HAVE_PTHREAD
-  if (call->mutex.ready)
+  if (call->mutex)
     cached = __atomic_load_n(&call->pcallable, __ATOMIC_ACQUIRE);
 #else
   cached = call->pcallable;
@@ -147,19 +147,19 @@ bool env_eval_call (s_env *env, s_call *call, s_tag *dest)
   else if (call->ident.module ||
            ! env_frames_get(env, call->ident.sym)) {
 #if HAVE_PTHREAD
-    cache = call->mutex.ready;
+    cache = call->mutex != NULL;
 #else
     cache = true;
 #endif
     if (cache) {
 #if HAVE_PTHREAD
-      mutex_lock(&call->mutex);
+      mutex_lock(call->mutex);
       cached = __atomic_load_n(&call->pcallable, __ATOMIC_RELAXED);
 #endif
       if (! cached) {
         if (! env_eval_call_resolve(env, &c)) {
 #if HAVE_PTHREAD
-          mutex_unlock(&call->mutex);
+          mutex_unlock(call->mutex);
 #endif
           goto resolve_ko;
         }
@@ -171,7 +171,7 @@ bool env_eval_call (s_env *env, s_call *call, s_tag *dest)
 #endif
       }
 #if HAVE_PTHREAD
-      mutex_unlock(&call->mutex);
+      mutex_unlock(call->mutex);
 #endif
       c.pcallable = cached;
       borrowed = true;
